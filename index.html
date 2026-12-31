@@ -3,13 +3,17 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Bonewire</title>
+  <title>Bone Wire</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
+  <dialog id="intro" aria-label="Bone Wire opening film">
+    <canvas id="introPicture"></canvas>
+    <div><button id="introMute" class="pill">Mute</button><button id="introSkip" class="pill">Skip</button></div>
+  </dialog>
   <div id="lock" role="dialog" aria-modal="true" aria-labelledby="lockTitle">
     <div class="lock-card">
-      <h1 id="lockTitle">Bonewire</h1>
+      <h1 id="lockTitle">Bone Wire</h1>
       <section id="lockWelcome" hidden>
         <p>Welcome. Draw your own animations, one frame at a time.</p>
         <p>You need the access code to continue.</p>
@@ -39,7 +43,7 @@
     <header>
       <div class="side">
         <button id="menuButton" class="plain" popovertarget="menu" title="Menu" aria-label="Menu" data-icon="menu"></button>
-        <b class="brand"><i data-icon="logo"></i>Bonewire</b>
+        <b class="brand"><i data-icon="logo"></i>Bone Wire</b>
       </div>
       <input id="projectName" type="text" maxlength="60" aria-label="Project name" title="Project name" />
       <div class="side end">
@@ -69,6 +73,7 @@
         </div>
       </div>
       <div class="side end">
+        <button id="tokenPill" class="pill" hidden title="Token timer"></button>
         <i data-icon="volume"></i><input id="volume" type="range" min="0" max="100" value="100" aria-label="Volume" title="Volume while playing" />
       </div>
     </div>
@@ -206,18 +211,117 @@
       <div id="bottom">
         <div class="tabs" id="drawerTabs"><button data-tab="effects" data-icon="effects">Effects</button><button data-tab="onionskin" data-icon="onion">Onion skin</button></div>
         <span id="status" role="status"></span>
+        <button id="ipadLight" class="pill" hidden></button>
         <button class="pill" popovertarget="shortcuts" data-icon="keys">Shortcuts</button>
       </div>
     </footer>
 
+    <dialog id="tokens" aria-label="Bone Wire tokens">
+      <section id="tokensHome">
+        <i class="mark" data-icon="logo"></i>
+        <h2>WELCOME TO BONE WIRE</h2><p class="lead">YOUR ANIMATION TIME STARTS HERE</p>
+        <p class="amount"><b data-token="balance">0</b> TOKENS</p>
+        <p class="hint" id="tokenNone">You need tokens to start. Redeem a code to add some.</p>
+        <button id="tokenEnter" class="main wide">Continue to Bone Wire</button>
+        <div class="actions"><button data-token-view="Redeem">Redeem code</button><button data-token-view="Membership">View membership</button><button data-token-view="Info">Token information</button></div>
+        <button id="tokenSaveHome" data-token-save class="link">Save my last animation to a file</button>
+      </section>
+      <section id="tokensRedeem" hidden>
+        <h2>REDEEM YOUR BONE WIRE CODE</h2>
+        <form id="tokenForm"><label for="tokenCode">Code</label><input id="tokenCode" type="text" autocomplete="off" spellcheck="false" maxlength="100" aria-describedby="tokenError" />
+          <p id="tokenError" role="alert"></p><button id="tokenSubmit" class="main wide">REDEEM</button></form>
+        <button type="button" data-token-back class="link">Back</button>
+      </section>
+      <section id="tokensDone" hidden>
+        <h2>CONGRATULATIONS!</h2><p><b id="tokenReward"></b> TOKENS HAVE BEEN ADDED TO YOUR BONE WIRE ACCOUNT.</p>
+        <p class="amount"><b data-token="balance"></b> TOKENS</p><button id="tokenGo" class="main wide">Continue to Bone Wire</button>
+      </section>
+      <section id="tokensMembership" hidden>
+        <h2>MEMBERSHIP</h2><p class="notice">Buying is not available yet. These are ideas for plans, and nothing here can charge you.</p>
+        <div class="plans">
+          <div><h3>Monthly</h3><p>5,000 tokens each month, about 100 hours</p><button disabled>Not available yet</button></div>
+          <div><h3>Annual</h3><p>60,000 tokens each year, about 1,200 hours</p><button disabled>Not available yet</button></div>
+          <div><h3>Extra tokens</h3><p>1,000 tokens once, about 20 hours</p><button disabled>Not available yet</button></div>
+        </div>
+        <p class="hint">Your membership: none. Prices and renewal dates will show here when plans open.</p>
+        <button data-token-back class="link">Back</button>
+      </section>
+      <section id="tokensInfo" hidden>
+        <h2>HOW TOKENS WORK</h2>
+        <ul><li>Bone Wire uses <b data-token="rate"></b> while the workspace is open. That is 25 tokens for 30 minutes.</li>
+          <li>The timer starts when you click <b>Continue to Bone Wire</b>.</li>
+          <li>It stops when you close Bone Wire or click <b>End session</b> in Settings, Tokens. It also stops while your computer sleeps.</li>
+          <li>The opening film, the access code and these screens use no tokens.</li>
+          <li>If your tokens run out, your animation stays open so you can save it. Nothing is deleted.</li></ul>
+        <button data-token-back class="link">Back</button>
+      </section>
+      <section id="tokensOut" hidden>
+        <h2>YOUR TOKENS HAVE RUN OUT</h2><p>Redeem a code to continue. Your animation is safe and still open.</p>
+        <button class="main wide" data-token-view="Redeem">Redeem code</button>
+        <div class="actions two"><button data-token-save>Save my animation</button><button data-token-view="Membership">View membership</button></div>
+      </section>
+    </dialog>
+    <dialog id="ipad" aria-labelledby="ipadTitle">
+      <h2 id="ipadTitle">iPad Connect</h2>
+      <section id="ipadAsk">
+        <p>Do you want to draw on your iPad with an Apple Pencil? What you draw there appears here in Bonewire.</p>
+        <label class="check"><input id="ipadNever" type="checkbox" /> Don't ask me again</label>
+        <p class="hint">You can always find this in the ☰ menu.</p>
+        <div class="choices"><button data-ipad-close class="pill">Not now</button><button id="ipadYes" class="pill main">Yes, connect an iPad</button></div>
+      </section>
+      <section id="ipadHow" hidden>
+        <ol>
+          <li>Put your iPad and this computer on the <b>same Wi-Fi</b>. Use your home Wi-Fi, not a public one.</li>
+          <li>Click <b>Show the code</b> below. If Windows asks about network access, allow <b>private networks</b>.</li>
+          <li>Open the <b>Camera</b> on your iPad, point it at the code, and tap the link that appears.</li>
+          <li>Come back here and click <b>Allow</b>.</li>
+        </ol>
+        <p class="hint">Nothing needs to be installed on the iPad. The connection turns off when you close Bonewire.</p>
+        <div class="choices"><button data-ipad-close class="pill">Cancel</button><button id="ipadShow" class="pill main">Show the code</button></div>
+      </section>
+      <section id="ipadCode" hidden>
+        <p>Point your iPad's camera at this code and tap the link.</p>
+        <canvas id="ipadQr" role="img" aria-label="QR code that opens Bonewire on your iPad"></canvas>
+        <p>Or open Safari, go to <b id="ipadUrl"></b> and type <b id="ipadCodeText"></b></p>
+        <label id="ipadWhich">This computer has more than one network address. If one doesn't work, try another. <select id="ipadAddress"></select></label>
+        <details><summary>The page doesn't open on my iPad</summary>
+          <ul>
+            <li>Check that both devices show the same Wi-Fi name.</li>
+            <li>In Windows, open Settings, Network &amp; internet, your Wi-Fi's properties, and choose <b>Private network</b>.</li>
+            <li>In Windows Security, open Firewall, Allow an app through firewall, and tick Private for Bonewire.</li>
+            <li>School, work and guest Wi-Fi often stop devices from reaching each other. Turn on Mobile hotspot in Windows and join it from the iPad.</li>
+          </ul>
+        </details>
+        <div class="choices"><button id="ipadCancel" class="pill">Turn off</button><button data-ipad-close class="pill">Hide this window</button></div>
+      </section>
+      <section id="ipadAllow" hidden>
+        <p>A device with the right code wants to connect. Its address is <b id="ipadFrom"></b>.</p>
+        <p>Allow it only if you just scanned the code yourself. It will be able to draw on and change this animation.</p>
+        <div class="choices"><button id="ipadRefuse" class="pill">Refuse</button><button id="ipadAccept" class="pill main">Allow</button></div>
+      </section>
+      <section id="ipadOn" hidden>
+        <p>Your iPad is connected. Draw on it, and each line appears here when you lift the Pencil.</p>
+        <div class="choices"><button id="ipadOff" class="pill">Disconnect</button><button data-ipad-close class="pill main">Start drawing</button></div>
+      </section>
+      <section id="ipadBrowser" hidden>
+        <p>Connecting an iPad needs the Windows program. Install Bonewire with Bonewire-Setup.exe, then open this again.</p>
+        <div class="choices"><button data-ipad-close class="pill main">OK</button></div>
+      </section>
+      <section id="ipadProblem" hidden>
+        <p id="ipadProblemText" role="alert"></p>
+        <div class="choices"><button data-ipad-close class="pill">Close</button><button id="ipadAgain" class="pill main">Try again</button></div>
+      </section>
+    </dialog>
     <dialog id="settings" aria-label="Settings">
       <div class="settings-head"><h2>Settings</h2><button id="settingsClose" class="pill">Done</button></div>
       <div class="tabs" id="settingsTabs">
-        <button data-stab="general" class="active">General</button><button data-stab="drawing">Drawing</button><button data-stab="animation">Animation</button><button data-stab="timeline">Timeline</button><button data-stab="advanced">Advanced</button>
+        <button data-stab="general" class="active">General</button><button data-stab="drawing">Drawing</button><button data-stab="animation">Animation</button><button data-stab="timeline">Timeline</button><button data-stab="tokens">Tokens</button><button data-stab="advanced">Advanced</button>
       </div>
       <section class="spanel" data-spanel="general">
         <label class="check"><input type="checkbox" class="switch" data-key="autosave" /> Save automatically while I work</label>
         <p class="hint">Your work is also kept if Bonewire closes unexpectedly.</p>
+        <label class="check"><input type="checkbox" class="switch" data-key="askIpad" /> Ask about drawing on an iPad when Bonewire opens</label>
+        <div class="actions one"><button id="introAgain">Play the opening film</button></div>
       </section>
       <section class="spanel" data-spanel="drawing" hidden>
         <label>Brush size <input type="number" min="1" max="80" data-key="brushSize" /></label>
@@ -235,6 +339,20 @@
         <label>Picture size <select data-key="stripWidth"><option value="60">Small</option><option value="90">Medium</option><option value="130">Large</option></select></label>
         <p class="hint">The first 120 frames get pictures.</p>
       </section>
+      <section class="spanel" data-spanel="tokens" hidden>
+        <h3>Token management</h3>
+        <p class="hint" id="tokenOnlyWindows">Tokens are part of the Windows program. This web page version doesn't use them.</p>
+        <div id="tokenPanel">
+          <dl class="facts">
+            <dt>Tokens remaining</dt><dd data-token="balance"></dd><dt>Session time</dt><dd data-token="session"></dd><dt>Tokens used this session</dt><dd data-token="used"></dd>
+            <dt>Time left at this rate</dt><dd data-token="left"></dd><dt>Usage rate</dt><dd data-token="rate"></dd>
+          </dl>
+          <div class="actions two"><button data-token-view="Redeem">Redeem code</button><button data-token-view="Membership">View membership</button></div>
+          <div class="actions two"><button data-token-view="Info">Token information</button><button id="tokenEnd" title="Stops using tokens and goes back to the token screen">End session</button></div>
+          <label class="check"><input type="checkbox" class="switch" data-key="tokenWarnings" /> Tell me when tokens are running low</label>
+          <h3>History</h3><ul id="tokenHistory"></ul>
+        </div>
+      </section>
       <section class="spanel" data-spanel="advanced" hidden>
         <p class="hint">Settings are kept in this browser. Changing them never changes your drawings.</p>
         <div class="actions one"><button id="settingsReset">Reset all settings</button></div>
@@ -244,6 +362,7 @@
       <button id="newProject">New project</button>
       <button id="open">Open…</button>
       <button id="openSettings">Settings…</button>
+      <button id="openIpad">iPad Connect…</button>
       <hr />
       <button id="addPicture" title="Put a picture on this layer">Add picture…</button>
       <button id="addSound" title="Add a soundtrack">Add sound…</button>
@@ -290,6 +409,10 @@
   <script src="src/timeline.js"></script>
   <script src="src/icons.js"></script>
   <script src="src/lock.js"></script>
+  <script src="src/intro.js"></script>
+  <script src="vendor/qrcode.js"></script>
+  <script src="src/ipad.js"></script>
+  <script src="src/tokens.js"></script>
   <script src="src/app.js"></script>
 </body>
 </html>

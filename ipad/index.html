@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+  <title>Bone Wire on iPad</title>
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="ipad.css" />
+</head>
+<body>
+  <main id="join">
+    <h1>Bone Wire</h1>
+    <p id="joinText">Type the code shown on your computer.</p>
+    <form id="joinForm"><input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="8" aria-label="Code" /><button>Connect</button></form>
+  </main>
+  <div id="work" hidden>
+    <nav id="tools" aria-label="Tools">
+      <button data-tool="ink">Ink</button><button data-tool="pencil">Pencil</button><button data-tool="eraser">Eraser</button><button data-tool="fill">Fill</button>
+      <label>Size <output id="sizeOut"></output><input id="size" type="range" min="1" max="80" /></label>
+      <div id="colors" role="group" aria-label="Colors"></div>
+      <span class="grow"></span>
+      <button data-command="undo">Undo</button><button data-command="redo">Redo</button>
+    </nav>
+    <section id="page"><canvas id="picture"></canvas><canvas id="ink"></canvas></section>
+    <footer>
+      <span id="light" class="wait"></span><span id="note" role="status"></span>
+      <span class="grow"></span>
+      <button data-command="prev">◀ Frame</button><b id="frame"></b><button data-command="next">Frame ▶</button>
+      <button data-command="newDrawing">New drawing</button>
+      <button data-command="onion" id="onion">Onion skin</button>
+      <button id="finger" aria-pressed="false">Draw with finger</button>
+      <button id="side">Switch sides</button>
+    </footer>
+  </div>
+  <script src="math.js"></script>
+  <script src="render.js"></script>
+  <script src="ipad.js"></script>
+</body>
+</html>

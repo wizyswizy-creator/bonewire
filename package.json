@@ -1,14 +1,15 @@
 {
   "name": "bonewire",
   "productName": "Bonewire",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "A frame-by-frame animation app",
   "author": "Bonewire",
   "private": true,
+  "testVersion": true,
   "type": "module",
   "main": "desktop/main.js",
   "scripts": {
-    "test": "node --test tests/model.test.mjs",
+    "test": "node --test tests/model.test.mjs tests/ipad.test.mjs tests/tokens.test.mjs",
     "start": "electron .",
     "dist": "electron-builder --win nsis --x64 --publish never"
   },
@@ -20,7 +21,9 @@
       "style.css",
       "src/**",
       "vendor/**",
-      "desktop/**"
+      "assets/**",
+      "desktop/**",
+      "ipad/**"
     ],
     "electronLanguages": [
       "en-US"
@@ -30,14 +33,22 @@
       "icon": "build/icon.ico"
     },
     "nsis": {
-      "oneClick": true,
+      "oneClick": false,
       "perMachine": false,
       "createDesktopShortcut": true,
       "runAfterFinish": true,
       "artifactName": "Bonewire-Setup.${ext}",
-      "differentialPackage": false
+      "differentialPackage": false,
+      "allowToChangeInstallationDirectory": true,
+      "include": "build/installer.nsh",
+      "installerSidebar": "build/installerSidebar.bmp",
+      "uninstallerSidebar": "build/installerSidebar.bmp",
+      "installerHeader": "build/installerHeader.bmp"
     },
     "publish": null
+  },
+  "dependencies": {
+    "ws": "^8.23.4"
   },
   "devDependencies": {
     "electron": "^45.8.3",

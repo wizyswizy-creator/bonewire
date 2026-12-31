@@ -1,0 +1,29 @@
+{
+  "salt": "dcc66daf2b37abe85f93a35b105d8287",
+  "list": [
+    {
+      "id": "bae93982",
+      "name": "Development test code A",
+      "reward": 100000,
+      "hash": "4615e5010c688e381e13e8e406d09feb57dccbec340cdfb36ba1f35aa7f0fcf8",
+      "enabled": true,
+      "test": true
+    },
+    {
+      "id": "380d9932",
+      "name": "Development test code B",
+      "reward": 100000,
+      "hash": "62d7a3052d14a1701cb72f8061e09d79a4563b63f64699b2e04dd8601dbf507e",
+      "enabled": true,
+      "test": true
+    },
+    {
+      "id": "9b1726fa",
+      "name": "Development test code C",
+      "reward": 100000,
+      "hash": "c20f6952f1e51ce53bb55f6e65f4f7907a0524cde940ad86673f7083e51012ab",
+      "enabled": true,
+      "test": true
+    }
+  ]
+}

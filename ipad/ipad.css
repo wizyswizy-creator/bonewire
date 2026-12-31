@@ -1,0 +1,27 @@
+* { box-sizing: border-box; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; background: #08090a; color: #f1f2f3; font: 15px -apple-system, "Segoe UI", sans-serif; }
+button { min-height: 44px; padding: 0 14px; border: 0; border-radius: 22px; background: #1d2023; color: inherit; font: inherit; }
+button.active { background: #22c3cf; color: #08090a; font-weight: 600; }
+button:disabled { opacity: 0.4; }
+#join { height: 100%; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 24px; text-align: center; }
+#join p { max-width: 420px; line-height: 1.45; margin: 0; }
+#joinForm { display: flex; gap: 8px; }
+#code { -webkit-user-select: text; user-select: text; width: 210px; height: 48px; border-radius: 12px; border: 1px solid #3a3f44; background: #111315; color: inherit; font: 24px ui-monospace, monospace; letter-spacing: 3px; text-align: center; }
+#work { height: 100%; display: grid; grid-template: "tools page" 1fr "foot foot" auto / 104px 1fr; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+#work.left { grid-template: "page tools" 1fr "foot foot" auto / 1fr 104px; }
+#tools { grid-area: tools; display: flex; flex-direction: column; gap: 8px; padding: 10px; background: #111315; min-height: 0; overflow-y: auto; }
+#tools label { display: grid; grid-template-columns: 1fr auto; font-size: 13px; color: #969ca2; }
+#tools input { grid-column: 1 / 3; width: 100%; height: 34px; accent-color: #22c3cf; }
+#colors { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+#colors button { min-height: 38px; padding: 0; border-radius: 10px; border: 2px solid #3a3f44; }
+#colors button.active { border: 4px solid #22c3cf; }
+.grow { flex: 1; }
+#page { grid-area: page; position: relative; min-width: 0; min-height: 0; background: #33373b; touch-action: none; overflow: hidden; }
+#page canvas { position: absolute; touch-action: none; }
+#ink { cursor: crosshair; }
+footer { grid-area: foot; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; background: #111315; }
+#frame { min-width: 64px; text-align: center; }
+#light { width: 12px; height: 12px; border-radius: 6px; background: #ffc445; }
+#light.on { background: #45d483; }
+#light.off { background: #ff6b5e; }

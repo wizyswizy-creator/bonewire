@@ -208,3 +208,63 @@ dd { margin: 0; color: var(--dim); }
 #settings label { display: flex; flex-direction: column; gap: 4px; }
 #settings label.check { flex-direction: row; align-items: center; gap: 8px; }
 #settings input[type=number], #settings select { background: var(--back); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; width: 120px; }
+
+/* Drawing on an iPad */
+#ipad { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 16px; width: min(480px, 92vw); max-height: 94vh; padding: 22px 26px; font-size: 14px; line-height: 1.5; }
+#ipad::backdrop { background: rgba(0, 0, 0, 0.6); }
+#ipad h2 { margin: 0 0 10px; font-size: 20px; }
+#ipad p { margin: 0 0 12px; }
+#ipad ol, #ipad ul { margin: 0 0 12px; padding-left: 20px; }
+#ipad li { margin-bottom: 8px; }
+#ipad label.check { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+#ipadWhich { display: grid; gap: 6px; margin-bottom: 12px; }
+#ipadWhich[hidden] { display: none; }
+#ipadQr { display: block; width: 230px; height: 230px; margin: 0 auto 12px; border-radius: 10px; image-rendering: pixelated; }
+#ipadUrl, #ipadCodeText { user-select: text; font-family: Consolas, monospace; }
+#ipadCodeText { letter-spacing: 2px; }
+#ipad summary { cursor: pointer; margin-bottom: 8px; color: var(--accent); }
+.choices { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+#ipad .pill { height: 36px; padding: 0 18px; }
+#ipad .main { background: var(--accent); color: #08090a; font-weight: 600; }
+#ipadLight.on { color: #45d483; }
+
+/* Opening film */
+#intro { position: fixed; inset: 0; width: 100vw; height: 100vh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: #000; overflow: hidden; }
+#intro canvas { display: block; width: 100%; height: 100%; }
+#intro div { position: absolute; right: 20px; bottom: 20px; display: flex; gap: 8px; }
+#intro .pill { height: 34px; padding: 0 16px; background: rgba(20, 22, 26, 0.72); }
+
+/* Tokens */
+#tokens { width: min(560px, 94vw); max-height: 94vh; padding: 30px 34px; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 18px; font-size: 14px; line-height: 1.5; text-align: center; }
+#tokens::backdrop { background: #08090aee; }
+#tokens section { display: grid; gap: 14px; }
+#tokens section[hidden], #tokens [hidden] { display: none; }
+#tokens h2 { margin: 0; font-size: 22px; letter-spacing: 0.5px; }
+#tokens h3 { margin: 0; font-size: 15px; }
+#tokens p { margin: 0; }
+#tokens .mark svg { width: 54px; height: 54px; color: var(--accent); }
+#tokens .lead { color: var(--dim); letter-spacing: 1.5px; font-size: 12px; }
+#tokens .amount { font-size: 15px; color: var(--dim); }
+#tokens .amount b { font-size: 44px; color: var(--key); font-variant-numeric: tabular-nums; }
+#tokens .main { height: 44px; border-radius: 22px; background: var(--accent); color: #08090a; font-weight: 700; }
+#tokens .main:hover { filter: brightness(1.12); }
+#tokens .actions button { height: 38px; padding: 0 8px; }
+#tokens .link { background: none; color: var(--accent); justify-self: center; padding: 4px 12px; }
+#tokens ul { margin: 0; padding-left: 20px; text-align: left; display: grid; gap: 8px; }
+#tokens form { display: grid; gap: 8px; text-align: left; }
+#tokenCode { height: 46px; font-size: 17px; letter-spacing: 1px; text-transform: uppercase; }
+#tokenError { min-height: 1.5em; color: var(--key); }
+.notice { padding: 10px 14px; border-radius: 10px; background: #ffc44522; color: var(--key); }
+.plans { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.plans div { display: grid; grid-template-rows: auto 1fr auto; gap: 8px; padding: 14px 10px; border-radius: 12px; background: var(--raised); }
+.plans button { height: 32px; padding: 0 6px; font-size: 12px; }
+@media (max-width: 560px) { .plans { grid-template-columns: 1fr; } }
+#tokenPill { font-variant-numeric: tabular-nums; margin-right: 10px; }
+#tokenPill.low { color: var(--key); }
+.facts { display: grid; grid-template-columns: 1fr auto; gap: 6px 16px; margin: 0; }
+.facts dt { color: var(--dim); } .facts dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+#tokenPanel { display: grid; gap: 12px; }
+#tokenPanel[hidden] { display: none; }
+#tokenHistory { margin: 0; padding: 0; list-style: none; max-height: 130px; overflow-y: auto; }
+#tokenHistory li { display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid var(--line); font-size: 12px; }
+#settings h3 { margin: 0; font-size: 14px; }

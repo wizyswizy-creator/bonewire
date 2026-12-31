@@ -16,7 +16,7 @@ let sound = { data: null, buffer: null, wave: null, fps: 0 };
 const view = { zoom: 1, x: 0, y: 0 };
 // ---------- settings ----------
 // Kept in this browser only. Changing a setting never changes a drawing.
-const SETTING_DEFAULTS = { autosave: true, showStrip: true, stripWidth: 90, brushSize: 6, gap: 6, smooth: 40, animateDefault: false, onionDefault: true, undoSteps: 200 };
+const SETTING_DEFAULTS = { autosave: true, showStrip: true, stripWidth: 90, brushSize: 6, gap: 6, smooth: 40, animateDefault: false, onionDefault: true, undoSteps: 200, askIpad: true, tokenWarnings: true };
 const SETTING_LIMITS = { brushSize: [1, 80], gap: [0, 30], smooth: [0, 90], undoSteps: [10, 500], stripWidth: [40, 200] };
 function loadSettings() {
   try { return { ...SETTING_DEFAULTS, ...JSON.parse(localStorage.getItem("bonewire-settings") || "{}") }; }
@@ -114,11 +114,11 @@ function drawStage() {
 m.whenPictureLoads(() => { if (!gesture && !busy) refresh(); });
 
 let warnTimer = 0;
-function warn(text) {
+function warn(text, time = 3000) {
   $("status").textContent = text;
   $("status").className = "warn";
   clearTimeout(warnTimer);
-  warnTimer = setTimeout(showStatus, 3000);
+  warnTimer = setTimeout(showStatus, time);
 }
 function showStatus() {
   clearTimeout(warnTimer);
@@ -174,6 +174,7 @@ function refresh() {
   timeline.reveal();
   timeline.draw();
   drawStrip();
+  ipad.changed();
 }
 function showSelectionButtons() {
   for (const id of ["copy", "flipX", "flipY", "recolor", "deleteSelection"]) $(id).disabled = !selected.length;
@@ -686,8 +687,8 @@ function startShape(first) {
   };
 }
 
-function startErase(first) {
-  const change = preview(), id = drawingId(), reach = Number($("size").value) / 2;
+function startErase(first, size = Number($("size").value)) {
+  const change = preview(), id = drawingId(), reach = size / 2;
   let last = first, moved = false;
   const setItems = (items) => change.show(m.setItems(project, id, items));
   const erase = (p) => {
@@ -718,12 +719,12 @@ function startErase(first) {
   };
 }
 
-function fillAt(p) {
+function fillAt(p, swatch = swatchId) {
   const id = drawingId(), items = itemsHere();
   const line = items.findLastIndex((it) => it.type === "stroke" && m.touches(it, p, 0));
   if (line !== -1) {
-    if (items[line].swatchId === swatchId) return;
-    return commit(m.setItems(project, id, items.map((it, n) => (n === line ? { ...it, swatchId } : it))));
+    if (items[line].swatchId === swatch) return;
+    return commit(m.setItems(project, id, items.map((it, n) => (n === line ? { ...it, swatchId: swatch } : it))));
   }
   // Look at the whole picture area, plus any part of the drawing outside it.
   const b = m.itemBounds(items) || { x: 0, y: 0, w: 0, h: 0 }, far = 2;
@@ -735,7 +736,7 @@ function fillAt(p) {
   m.drawItems(c, project, items);
   const runs = m.fillRuns(c.getImageData(0, 0, w, h).data, w, h, p.x - x0, p.y - y0, Number($("gap").value));
   if (!runs || !runs.length) return;
-  commit(m.addItem(project, layerId, frame, { type: "fill", swatchId, runs: runs.map((v, i) => v + (i % 3 === 0 ? y0 : x0)) }));
+  commit(m.addItem(project, layerId, frame, { type: "fill", swatchId: swatch, runs: runs.map((v, i) => v + (i % 3 === 0 ? y0 : x0)) }));
 }
 
 // ---------- selecting parts of a drawing ----------
@@ -1112,7 +1113,7 @@ function stop() {
 
 // ---------- keyboard ----------
 window.addEventListener("keydown", (e) => {
-  if ($("settings").open) return; // Letters go to the settings box, not the tools.
+  if (document.querySelector("dialog[open]")) return; // Letters go to the settings box, not the tools.
   if (!loaded) return; // Still locked.
   const key = e.key.toLowerCase(), typing = e.target.matches('input[type="text"], input[type="number"], select');
   if (e.ctrlKey || e.metaKey) {
@@ -1246,32 +1247,46 @@ for (const menu of document.querySelectorAll(".menu")) {
 // A row of small pictures, one per frame, above the timeline. Pictures are kept
 // until the project changes, so moving around costs nothing.
 const STRIP_MAX = 120;
-let stripState = { project: null, width: 0, thumbs: [] };
+const strip = { project: null, width: 0, pictures: [], old: new Set(), timer: 0 };
 const stripScratch = document.createElement("canvas"), stripCtx = stripScratch.getContext("2d");
 function drawStrip() {
   $("stripWrap").hidden = !settings.showStrip;
   if (!settings.showStrip) return;
-  const w = settings.stripWidth, h = Math.max(1, Math.round((w * project.height) / project.width));
-  if (stripState.project !== project || stripState.width !== w) stripState = { project, width: w, thumbs: [] };
-  if (stripScratch.width !== project.width || stripScratch.height !== project.height) {
-    stripScratch.width = project.width; stripScratch.height = project.height;
+  const w = settings.stripWidth, h = Math.max(1, Math.round((w * project.height) / project.width)), count = Math.min(project.frameCount, STRIP_MAX);
+  if (strip.pictures.length !== count) {
+    strip.pictures = Array.from({ length: count }, (_, f) => strip.pictures[f] || Object.assign(document.createElement("canvas"), { title: `Frame ${f + 1}` }));
+    strip.pictures.forEach((c, f) => { c.dataset.frame = f; });
+    $("strip").replaceChildren(...strip.pictures);
   }
-  const items = [];
-  for (let f = 0; f < Math.min(project.frameCount, STRIP_MAX); f++) {
-    if (!stripState.thumbs[f]) {
-      const c = document.createElement("canvas");
-      c.width = w; c.height = h;
-      m.renderFrame(stripCtx, project, f, "#ffffff");
-      c.getContext("2d").drawImage(stripScratch, 0, 0, w, h);
-      stripState.thumbs[f] = c;
+  if (strip.project !== project || strip.width !== w) {
+    strip.project = project; strip.width = w;
+    strip.old = new Set([frame, ...strip.pictures.keys()].filter((f) => f < count)); // The current frame first.
+  }
+  strip.pictures.forEach((c, f) => {
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    if (c.classList.contains("current") !== (f === frame)) {
+      c.classList.toggle("current", f === frame);
+      if (f === frame) $("strip").scrollLeft = c.offsetLeft - $("strip").offsetLeft - ($("strip").clientWidth - w) / 2;
     }
-    const c = stripState.thumbs[f];
-    c.dataset.frame = f;
-    c.classList.toggle("current", f === frame);
-    c.title = `Frame ${f + 1}`;
-    items.push(c);
+  });
+  if (strip.old.size && !strip.timer) strip.timer = setTimeout(fillStrip, 60);
+}
+// Draws for a few milliseconds, then lets the app breathe, so drawing never waits for this.
+function fillStrip() {
+  strip.timer = 0;
+  const from = performance.now();
+  if (ready() && !playing) {
+    if (stripScratch.width !== project.width || stripScratch.height !== project.height) { stripScratch.width = project.width; stripScratch.height = project.height; }
+    for (const f of strip.old) {
+      strip.old.delete(f);
+      const c = strip.pictures[f];
+      if (!c) continue;
+      m.renderFrame(stripCtx, project, f, "#ffffff");
+      c.getContext("2d").drawImage(stripScratch, 0, 0, c.width, c.height);
+      if (performance.now() - from > 8) break;
+    }
   }
-  $("strip").replaceChildren(...items);
+  if (strip.old.size) strip.timer = setTimeout(fillStrip, 30);
 }
 $("strip").addEventListener("click", (e) => {
   const c = e.target.closest("canvas[data-frame]");
@@ -1315,8 +1330,9 @@ $("settingsTabs").addEventListener("click", (e) => {
   for (const btn of $("settingsTabs").children) btn.classList.toggle("active", btn === b);
   for (const sec of document.querySelectorAll("#settings [data-spanel]")) sec.hidden = sec.dataset.spanel !== b.dataset.stab;
 });
-$("openSettings").addEventListener("click", () => { showSettings(); $("settings").showModal(); });
+$("openSettings").addEventListener("click", () => m.openSettings("general"));
 $("settingsClose").addEventListener("click", () => $("settings").close());
+$("introAgain").addEventListener("click", () => { $("settings").close(); if (playing) stop(); m.playIntro({ again: true }); });
 $("settingsReset").addEventListener("click", () => {
   for (const k of Object.keys(SETTING_DEFAULTS)) settings[k] = SETTING_DEFAULTS[k];
   try { localStorage.removeItem("bonewire-settings"); } catch { /* Nothing saved to remove. */ }
@@ -1330,9 +1346,85 @@ function applyStartSettings() {
 }
 applyStartSettings();
 
+// ---------- drawing on an iPad ----------
+// What the iPad needs to show: the current frame and the choices around it.
+const ipadCanvas = document.createElement("canvas");
+function ipadView() {
+  const k = Math.min(1, 2048 / Math.max(project.width, project.height)), c = ipadCanvas.getContext("2d");
+  ipadCanvas.width = Math.round(project.width * k); ipadCanvas.height = Math.round(project.height * k);
+  c.fillStyle = "#ffffff";
+  c.fillRect(0, 0, ipadCanvas.width, ipadCanvas.height);
+  c.drawImage(stage, 0, 0, ipadCanvas.width, ipadCanvas.height);
+  const l = layer();
+  return {
+    canvas: ipadCanvas,
+    details: {
+      width: project.width, height: project.height, frame, frameCount: project.frameCount, layerId, drawingId: drawingId(),
+      locked: l.locked, hidden: !l.visible, scale: m.scaleOf(layerMatrix()), palette: project.palette, swatchId,
+      size: Number($("size").value), smooth: Number($("smooth").value), brush: brush === "pencil" ? "pencil" : "ink", onion: $("onion").checked,
+    },
+  };
+}
+const IPAD_COMMANDS = {
+  undo, redo, prev: () => goTo(frame - 1), next: () => goTo(frame + 1), newDrawing: () => actions.newDrawing(),
+  onion: () => { $("onion").checked = !$("onion").checked; refresh(); },
+};
+// Adds one thing from the iPad. Everything it sends is checked, because it comes from outside.
+function ipadApply(item) {
+  if (!ready() || tokens.waiting()) return null; // Kept, and added when work goes on.
+  const no = (reason) => ({ ok: false, reason }), num = Number.isFinite;
+  if (playing) stop();
+  if (item.type === "command") {
+    if (!Object.hasOwn(IPAD_COMMANDS, item.name)) return no("Unknown button");
+    if (item.name === "newDrawing" && layer().locked) return no("This layer is locked");
+    IPAD_COMMANDS[item.name]();
+    return { ok: true };
+  }
+  const good = ["stroke", "erase", "fill"].includes(item.type) && Array.isArray(item.points) && item.points.length > 0 && item.points.length <= 20001
+    && item.points.every((p) => p && num(p.x) && num(p.y) && num(p.pressure) && Math.abs(p.x) < 1e5 && Math.abs(p.y) < 1e5);
+  if (!good) return no("That line could not be read");
+  const l = m.getLayer(project, item.layerId);
+  if (!l) return no("That layer was deleted on the computer");
+  if (l.locked) return no("This layer is locked");
+  if (!l.visible) return no("This layer is hidden");
+  // The line belongs to the drawing it was made on, even if frames moved or changed since.
+  let at = Number.isInteger(item.frame) && item.frame >= 0 && item.frame < project.frameCount ? item.frame : -1;
+  if (item.drawingId && (at === -1 || m.drawingAt(l, at) !== item.drawingId)) at = (l.exposures.find((e) => e.drawingId === item.drawingId) || { start: -1 }).start;
+  if (at === -1) return no("That drawing was deleted on the computer");
+
+  const was = { frame, layerId }, away = at !== frame || l.id !== layerId;
+  frame = at; layerId = l.id;
+  const back = m.invert(layerMatrix());
+  const points = item.points.map((p) => ({ ...m.apply(back, p), pressure: Math.min(1, Math.max(0, p.pressure)) }));
+  const color = project.palette.some((s) => s.id === item.swatchId) ? item.swatchId : swatchId;
+  const size = Math.min(80, Math.max(1, num(item.size) ? item.size : 6));
+  if (item.type === "stroke") {
+    const stroke = { type: "stroke", swatchId: color, size, points, ...(item.brush === "pencil" && { brush: "pencil", seed: num(item.seed) ? Math.floor(item.seed) : 1 }) };
+    round(stroke);
+    commit(m.addItem(project, layerId, frame, stroke));
+  } else if (item.type === "erase") {
+    const g = startErase(points[0], size);
+    g.move(points.slice(1));
+    g.end(false);
+  } else fillAt(points[0], color);
+  if (away) { ({ frame, layerId } = was); fixSelection(); refresh(); } // Stay where the user was looking.
+  return { ok: true };
+}
+const ipad = m.createIpad({
+  getView: ipadView, apply: ipadApply,
+  askAtStart: () => settings.askIpad, setAskAtStart: (yes) => changeSetting("askIpad", yes),
+});
+
+// ---------- tokens ----------
+const tokens = m.createTokenScreens({
+  warn: (text) => warn(text, 9000), notify: () => settings.tokenWarnings, idle: () => ready(), saveCopy: () => saveProject(),
+});
+m.openSettings = (tab) => { showSettings(); tokens.refresh(); $("settingsTabs").querySelector(`[data-stab="${tab}"]`).click(); if (!$("settings").open) $("settings").showModal(); };
+
 // ---------- start ----------
 async function start() {
   busy = true; // No drawing until the autosave has been checked.
+  await m.playIntro();
   await m.unlock();
   refresh();
   try {
@@ -1347,6 +1439,8 @@ async function start() {
   loaded = true;
   busy = false;
   refresh();
+  await tokens.gate();
+  ipad.start();
 }
 start();
 // For tests and for looking around in the browser console.
