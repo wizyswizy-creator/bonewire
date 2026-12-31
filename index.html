@@ -35,143 +35,203 @@
       <p id="lockStep"></p>
     </div>
   </div>
-  <header inert>
-    <strong>Bonewire</strong>
-    <button id="newProject">New</button>
-    <button id="open">Open</button>
-    <button id="save" title="Save project (Ctrl+S)">Save</button>
+  <div id="app" inert>
+    <header>
+      <div class="side">
+        <button id="menuButton" class="plain" popovertarget="menu" title="Menu" aria-label="Menu" data-icon="menu"></button>
+        <b class="brand"><i data-icon="logo"></i>Bonewire</b>
+      </div>
+      <input id="projectName" type="text" maxlength="60" aria-label="Project name" title="Project name" />
+      <div class="side end">
+        <span id="saved"></span>
+        <button id="exportButton" class="pill" popovertarget="exportMenu">Export</button>
+        <button id="save" class="pill white" title="Save project (Ctrl+S)" data-icon="save">Save</button>
+      </div>
+    </header>
+
+    <div id="transport">
+      <div class="side">
+        <button id="undo" class="round" title="Undo (Ctrl+Z)" aria-label="Undo (Ctrl+Z)" data-icon="undo"></button>
+        <button id="redo" class="round" title="Redo (Ctrl+Y)" aria-label="Redo (Ctrl+Y)" data-icon="redo"></button>
+      </div>
+      <div class="middle">
+        <div class="group">
+          <label title="Frames per second"><input id="fps" type="number" min="1" max="60" /> fps</label>
+          <label title="Length of the scene"><input id="frameCount" type="number" min="1" max="5000" /> frames</label>
+        </div>
+        <div class="group">
+          <button id="toStart" class="plain" title="Go to the first frame (Home)" aria-label="Go to the first frame (Home)" data-icon="start"></button>
+          <button id="prev" class="plain" title="Previous frame (,)" aria-label="Previous frame (,)" data-icon="prev"></button>
+          <button id="play" class="plain big" title="Play or pause (Space)" aria-label="Play or pause (Space)" data-icon="play"></button>
+          <button id="next" class="plain" title="Next frame (.)" aria-label="Next frame (.)" data-icon="next"></button>
+          <button id="loop" class="plain on" title="Repeat" aria-label="Repeat" data-icon="loop" aria-pressed="true"></button>
+          <output id="clock"></output>
+        </div>
+      </div>
+      <div class="side end">
+        <i data-icon="volume"></i><input id="volume" type="range" min="0" max="100" value="100" aria-label="Volume" title="Volume while playing" />
+      </div>
+    </div>
+
+    <nav id="tools" aria-label="Tools">
+      <button data-tool="select" data-icon="select" title="Select (V): click or drag around parts of a drawing, then move, resize or turn them" aria-label="Select (V): click or drag around parts of a drawing, then move, resize or turn them"></button>
+      <button data-tool="move" data-icon="move" title="Rig (M): moves, turns and resizes the whole layer, or the camera" aria-label="Rig (M): moves, turns and resizes the whole layer, or the camera"></button>
+      <button data-tool="brush" data-icon="brush" title="Brush (B)" aria-label="Brush (B)"></button>
+      <button data-tool="eraser" data-icon="eraser" title="Eraser (E): removes whole lines. Click a filled area to remove it" aria-label="Eraser (E): removes whole lines. Click a filled area to remove it"></button>
+      <button data-tool="fill" data-icon="fill" title="Paint bucket (G): fills an area, or recolors a line" aria-label="Paint bucket (G): fills an area, or recolors a line"></button>
+      <button data-tool="line" data-icon="line" title="Line (L). Hold Shift for straight angles" aria-label="Line (L). Hold Shift for straight angles"></button>
+      <button data-tool="rect" data-icon="rect" title="Box (R). Hold Shift for a square" aria-label="Box (R). Hold Shift for a square"></button>
+      <button data-tool="ellipse" data-icon="ellipse" title="Circle (C). Hold Shift for a perfect circle" aria-label="Circle (C). Hold Shift for a perfect circle"></button>
+      <button data-tool="hand" data-icon="hand" title="Hand (H): drag the view. The middle mouse button works too" aria-label="Hand (H): drag the view. The middle mouse button works too"></button>
+    </nav>
+
+    <main id="stageWrap"><canvas id="stage"></canvas><canvas id="overlay"></canvas>
+      <div id="viewTools">
+        <button id="zoomOut" class="plain" title="Zoom out" aria-label="Zoom out" data-icon="minus"></button>
+        <button id="zoomFit" class="plain" title="Fit the picture to the window (0)">100%</button>
+        <button id="zoomIn" class="plain" title="Zoom in. The mouse wheel works too" aria-label="Zoom in" data-icon="plus"></button>
+      </div>
+    </main>
+
+    <aside id="side">
+      <section id="toolPanel">
+        <h2 id="toolName"></h2>
+        <div data-for="brush line rect ellipse">
+          <canvas id="brushPreview" width="520" height="104"></canvas>
+          <div id="presets"></div>
+        </div>
+        <label data-for="brush line rect ellipse eraser">Size <output id="sizeOut"></output><input id="size" type="range" min="1" max="80" value="6" /></label>
+        <label data-for="brush">Smoothing <output id="smoothOut"></output><input id="smooth" type="range" min="0" max="90" value="40" /></label>
+        <label data-for="fill" title="Openings in your lines up to about this size are treated as closed">Close gaps <output id="gapOut"></output><input id="gap" type="range" min="0" max="30" value="6" /></label>
+        <p data-for="fill" class="hint">Click an area to fill it, or a line to recolor it.</p>
+        <p data-for="eraser" class="hint">Drag over lines to remove them. Click a filled area to remove it.</p>
+        <p data-for="move" class="hint">Drag to move. Yellow dot turns, white square resizes, orange dot sets the point it turns around.</p>
+        <p data-for="hand" class="hint">Drag to look around. Use the mouse wheel to zoom.</p>
+        <div data-for="select">
+          <div class="actions">
+            <button id="copy" title="Copy (Ctrl+C)">Copy</button>
+            <button id="paste" title="Paste (Ctrl+V)">Paste</button>
+            <button id="deleteSelection" title="Delete">Delete</button>
+            <button id="flipX" title="Flip left to right">Flip ↔</button>
+            <button id="flipY" title="Flip top to bottom">Flip ↕</button>
+            <button id="recolor" title="Use the current color">Recolor</button>
+          </div>
+        </div>
+      </section>
+
+      <div class="tabs" id="sideTabs">
+        <button data-tab="colors">Colors</button><button data-tab="motion">Motion</button><button data-tab="layer">Layer</button><button data-tab="swap">Swap</button>
+      </div>
+      <section class="panel" data-panel="colors">
+        <div id="palette"></div>
+        <div class="row">
+          <input id="swatchColor" type="color" title="Change this color everywhere it is used" aria-label="Color" />
+          <input id="swatchName" type="text" maxlength="40" aria-label="Color name" />
+        </div>
+        <div class="actions two"><button id="addSwatch">Add color</button><button id="deleteSwatch">Delete</button></div>
+      </section>
+      <section class="panel" data-panel="motion">
+        <h3 id="motionName"></h3>
+        <label class="check" title="Changes make keyframes, so things move between them"><input id="animate" type="checkbox" class="switch" /> Animate changes (A)</label>
+        <div id="motion"></div>
+        <div class="actions two">
+          <button id="prevKey" title="Previous keyframe">◀ Key</button><button id="nextKey" title="Next keyframe">Key ▶</button>
+        </div>
+        <label>Speed after this key
+          <select id="ease">
+            <option value="smooth">Smooth</option><option value="steady">Steady</option><option value="slowStart">Slow start</option>
+            <option value="slowEnd">Slow end</option><option value="overshoot">Overshoot</option><option value="hold">Hold, then jump</option>
+          </select>
+        </label>
+      </section>
+      <section class="panel" data-panel="layer">
+        <label>Name <input id="layerName" type="text" maxlength="40" /></label>
+        <label title="This layer moves together with the one you pick">Attached to <select id="parent"></select></label>
+        <label title="Far layers look smaller and move less when the camera moves">Distance from camera <input id="distance" type="number" min="-900" max="9000" step="50" /></label>
+        <label>Blend <select id="blend">
+          <option value="source-over">Normal</option><option value="multiply">Multiply</option><option value="screen">Screen</option>
+          <option value="lighter">Add</option><option value="overlay">Overlay</option></select></label>
+        <label class="check" title="Shows only where the layer below has paint"><input id="masked" type="checkbox" class="switch" /> Only inside layer below</label>
+      </section>
+      <section class="panel" data-panel="swap">
+        <p class="hint">Click a drawing to show it from this frame.</p><div id="library"></div>
+      </section>
+    </aside>
+
+    <footer>
+      <div class="bar">
+        <button id="addLayer" class="pill" data-icon="plus" title="Add a layer">Add layer</button>
+        <button id="layerUp" class="round" title="Move layer up" aria-label="Move layer up" data-icon="up"></button>
+        <button id="layerDown" class="round" title="Move layer down" aria-label="Move layer down" data-icon="down"></button>
+        <button id="deleteLayer" class="round" title="Delete layer" aria-label="Delete layer" data-icon="trash"></button>
+        <span class="sep"></span>
+        <button id="newDrawing" class="pill" title="New drawing (N)">New drawing</button>
+        <button id="duplicate" class="pill" title="Copy this drawing to a new one (D)">Duplicate</button>
+        <button id="blank" class="pill" title="Show nothing on this layer from here">Blank</button>
+        <button id="deleteDrawing" class="pill" title="Delete this drawing and close the gap">Delete</button>
+        <span class="sep"></span>
+        <button id="holdLess" class="pill" title="Hold one frame less (-)">Hold −</button>
+        <button id="holdMore" class="pill" title="Hold one frame more (+)">Hold +</button>
+        <span class="grow"></span>
+        <button id="narrower" class="round" title="Make the timeline smaller" aria-label="Make the timeline smaller" data-icon="minus"></button>
+        <button id="wider" class="round" title="Make the timeline bigger" aria-label="Make the timeline bigger" data-icon="plus"></button>
+      </div>
+      <div id="timeline">
+        <div id="layerPane"><div class="corner">Layers</div><div id="layerClip"><div id="layerList"></div></div></div>
+        <div id="gridScroll"><div id="gridSpace"><canvas id="grid"></canvas></div></div>
+      </div>
+      <div class="drawer" data-panel="effects" hidden><div id="effects"></div></div>
+      <div class="drawer" data-panel="onionskin" hidden>
+        <div class="cards">
+          <div class="card"><div class="card-top"><input id="onion" type="checkbox" class="switch" checked aria-label="Show onion skin" /><b>Onion skin (O)</b></div>
+            <p class="hint">Shows nearby drawings while you draw. Earlier ones are red, later ones are blue.</p></div>
+          <div class="card"><div class="card-top"><b>Drawings before</b></div><input id="onionBefore" type="number" min="0" max="5" value="1" aria-label="Drawings before" /></div>
+          <div class="card"><div class="card-top"><b>Drawings after</b></div><input id="onionAfter" type="number" min="0" max="5" value="1" aria-label="Drawings after" /></div>
+        </div>
+      </div>
+      <div id="bottom">
+        <div class="tabs" id="drawerTabs"><button data-tab="effects" data-icon="effects">Effects</button><button data-tab="onionskin" data-icon="onion">Onion skin</button></div>
+        <span id="status" role="status"></span>
+        <button class="pill" popovertarget="shortcuts" data-icon="keys">Shortcuts</button>
+      </div>
+    </footer>
+
+    <div id="menu" class="menu" popover>
+      <button id="newProject">New project</button>
+      <button id="open">Open…</button>
+      <hr />
+      <button id="addPicture" title="Put a picture on this layer">Add picture…</button>
+      <button id="addSound" title="Add a soundtrack">Add sound…</button>
+      <hr />
+      <label>Picture size <select id="sceneSize"></select></label>
+    </div>
+    <div id="exportMenu" class="menu" popover>
+      <button data-export="mp4">Video (MP4)</button>
+      <button data-export="webm">Video (WebM)</button>
+      <button data-export="sequence">All frames (PNG in a zip)</button>
+      <button data-export="png">This frame (PNG)</button>
+    </div>
+    <div id="shortcuts" class="menu" popover>
+      <h2>Shortcuts</h2>
+      <dl>
+        <dt>V, M, H</dt><dd>Select, rig, hand</dd>
+        <dt>B, E, G</dt><dd>Brush, eraser, paint bucket</dd>
+        <dt>L, R, C</dt><dd>Line, box, circle</dd>
+        <dt>Space</dt><dd>Play or pause</dd>
+        <dt>, and .</dt><dd>Previous and next frame</dd>
+        <dt>N, D</dt><dd>New drawing, duplicate</dd>
+        <dt>+ and −</dt><dd>Hold longer or shorter</dd>
+        <dt>A, O</dt><dd>Animate changes, onion skin</dd>
+        <dt>Mouse wheel, 0</dt><dd>Zoom, fit to window</dd>
+        <dt>Ctrl+Z, Ctrl+Y</dt><dd>Undo, redo</dd>
+        <dt>Ctrl+C, X, V, A</dt><dd>Copy, cut, paste, select all</dd>
+        <dt>Ctrl+S</dt><dd>Save</dd>
+      </dl>
+    </div>
     <input id="openFile" type="file" accept=".bonewire,.json" hidden />
-    <span class="sep"></span>
-    <button id="undo" title="Undo (Ctrl+Z)">Undo</button>
-    <button id="redo" title="Redo (Ctrl+Y)">Redo</button>
-    <span class="sep"></span>
-    <button id="addPicture" title="Put a picture on this layer">Add picture</button>
-    <button id="addSound" title="Add a soundtrack">Add sound</button>
     <input id="pictureFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden />
     <input id="soundFile" type="file" accept="audio/*" hidden />
-    <span class="sep"></span>
-    <label>Export
-      <select id="export">
-        <option value="">Choose…</option>
-        <option value="mp4">Video (MP4)</option>
-        <option value="webm">Video (WebM)</option>
-        <option value="sequence">All frames (PNG in a zip)</option>
-        <option value="png">This frame (PNG)</option>
-      </select>
-    </label>
-    <span id="status" role="status"></span>
-  </header>
-
-  <aside id="tools" inert>
-    <div class="grid2">
-      <button data-tool="select" title="Select (V): click or drag around parts of a drawing, then move, resize or turn them">Select</button>
-      <button data-tool="move" title="Move layer (M): moves, turns and resizes the whole layer, or the camera">Rig</button>
-      <button data-tool="brush" title="Brush (B)">Brush</button>
-      <button data-tool="eraser" title="Eraser (E): removes whole lines. Click a filled area to remove it.">Eraser</button>
-      <button data-tool="fill" title="Paint bucket (G): fills an area, or recolors a line">Fill</button>
-      <button data-tool="line" title="Line (L). Hold Shift for straight angles">Line</button>
-      <button data-tool="rect" title="Rectangle (R). Hold Shift for a square">Box</button>
-      <button data-tool="ellipse" title="Ellipse (C). Hold Shift for a circle">Circle</button>
-      <button data-tool="hand" title="Hand (H): drag the view. The middle mouse button works too">Hand</button>
-    </div>
-    <label>Brush <select id="brush"><option value="ink">Ink</option><option value="pencil">Pencil</option></select></label>
-    <label>Size <output id="sizeOut"></output><input id="size" type="range" min="1" max="80" value="6" /></label>
-    <label>Smoothing <output id="smoothOut"></output><input id="smooth" type="range" min="0" max="90" value="40" /></label>
-    <label title="Openings in your lines up to about this size are treated as closed">Close gaps <output id="gapOut"></output><input id="gap" type="range" min="0" max="30" value="6" /></label>
-    <div id="selectionTools">
-      <h2>Selection</h2>
-      <div class="grid2">
-        <button id="copy" title="Copy (Ctrl+C)">Copy</button>
-        <button id="paste" title="Paste (Ctrl+V)">Paste</button>
-        <button id="flipX" title="Flip left to right">Flip ↔</button>
-        <button id="flipY" title="Flip top to bottom">Flip ↕</button>
-        <button id="recolor" title="Use the current color">Recolor</button>
-        <button id="deleteSelection" title="Delete">Delete</button>
-      </div>
-    </div>
-  </aside>
-
-  <main id="stageWrap" inert><canvas id="stage"></canvas><canvas id="overlay"></canvas></main>
-
-  <aside id="side" inert>
-    <details open><summary>Colors</summary>
-      <div id="palette"></div>
-      <div class="row">
-        <input id="swatchColor" type="color" title="Change this color everywhere it is used" />
-        <input id="swatchName" type="text" maxlength="40" aria-label="Color name" />
-      </div>
-      <div class="row"><button id="addSwatch">Add color</button><button id="deleteSwatch">Delete</button></div>
-    </details>
-    <details open><summary>Motion: <span id="motionName"></span></summary>
-      <label class="check" title="Changes make keyframes, so things move between them"><input id="animate" type="checkbox" /> Animate changes (A)</label>
-      <div id="motion"></div>
-      <div class="row">
-        <button id="prevKey" title="Previous keyframe">◀ Key</button><button id="nextKey" title="Next keyframe">Key ▶</button>
-      </div>
-      <label>Speed after this key
-        <select id="ease">
-          <option value="smooth">Smooth</option><option value="steady">Steady</option><option value="slowStart">Slow start</option>
-          <option value="slowEnd">Slow end</option><option value="overshoot">Overshoot</option><option value="hold">Hold, then jump</option>
-        </select>
-      </label>
-    </details>
-    <details id="effectsBox"><summary>Effects</summary><div id="effects"></div></details>
-    <details id="layerBox" open><summary>Layer</summary>
-      <label>Name <input id="layerName" type="text" maxlength="40" /></label>
-      <label title="This layer moves together with the one you pick">Attached to <select id="parent"></select></label>
-      <label title="Far layers look smaller and move less when the camera moves">Distance from camera <input id="distance" type="number" min="-900" max="9000" step="50" /></label>
-      <label>Blend <select id="blend">
-        <option value="source-over">Normal</option><option value="multiply">Multiply</option><option value="screen">Screen</option>
-        <option value="lighter">Add</option><option value="overlay">Overlay</option></select></label>
-      <label class="check" title="Shows only where the layer below has paint"><input id="masked" type="checkbox" /> Only inside layer below</label>
-    </details>
-    <details id="drawingsBox"><summary>Swap drawing</summary><p class="hint">Click one to show it from this frame.</p><div id="library"></div></details>
-    <details><summary>Onion skin</summary>
-      <label class="check"><input id="onion" type="checkbox" checked /> Show (O)</label>
-      <div class="row">
-        <label>Before <input id="onionBefore" type="number" min="0" max="5" value="1" /></label>
-        <label>After <input id="onionAfter" type="number" min="0" max="5" value="1" /></label>
-      </div>
-    </details>
-    <details><summary>Scene</summary>
-      <label>Picture size <select id="sceneSize"></select></label>
-    </details>
-  </aside>
-
-  <footer inert>
-    <div class="bar">
-      <button id="prev" title="Previous frame (,)">◀</button>
-      <button id="play" title="Play or pause (Space)">Play</button>
-      <button id="next" title="Next frame (.)">▶</button>
-      <span class="sep"></span>
-      <button id="newDrawing" title="New drawing (N)">New drawing</button>
-      <button id="duplicate" title="Copy this drawing to a new one (D)">Duplicate</button>
-      <button id="blank" title="Show nothing on this layer from here">Blank</button>
-      <button id="deleteDrawing" title="Delete this drawing and close the gap">Delete</button>
-      <span class="sep"></span>
-      <button id="holdLess" title="Hold one frame less (-)">Hold −</button>
-      <button id="holdMore" title="Hold one frame more (+)">Hold +</button>
-      <span class="sep"></span>
-      <label>FPS <input id="fps" type="number" min="1" max="60" /></label>
-      <label>Frames <input id="frameCount" type="number" min="1" max="5000" /></label>
-      <span class="sep"></span>
-      <button id="zoomOut" title="Zoom out">−</button>
-      <button id="zoomFit" title="Fit the picture to the window (0)">100%</button>
-      <button id="zoomIn" title="Zoom in. The mouse wheel works too">+</button>
-    </div>
-    <div id="timeline">
-      <div id="layerPane">
-        <div class="layer-tools">
-          <button id="addLayer" title="Add a layer">+</button>
-          <button id="layerUp" title="Move layer up">▲</button>
-          <button id="layerDown" title="Move layer down">▼</button>
-          <button id="deleteLayer" title="Delete layer">✕</button>
-        </div>
-        <div id="layerClip"><div id="layerList"></div></div>
-      </div>
-      <div id="gridScroll"><div id="gridSpace"><canvas id="grid"></canvas></div></div>
-    </div>
-  </footer>
+  </div>
 
   <script src="vendor/mp4-muxer.js"></script>
   <script src="vendor/webm-muxer.js"></script>
@@ -183,6 +243,7 @@
   <script src="src/sound.js"></script>
   <script src="src/export.js"></script>
   <script src="src/timeline.js"></script>
+  <script src="src/icons.js"></script>
   <script src="src/lock.js"></script>
   <script src="src/app.js"></script>
 </body>

@@ -34,6 +34,7 @@ Open this folder in Visual Studio Code. After changing a file, save it and refre
 - `src/sound.js`: the soundtrack
 - `src/export.js`: video files and picture sequences
 - `vendor/`: mp4-muxer and webm-muxer by Vanilagy (MIT license)
+- `src/icons.js`: the icons
 - `src/zip.js`: packs exported frames into a zip
 - `src/lock.js`: the access code screen
 - `desktop/main.js`: the window for the Windows program

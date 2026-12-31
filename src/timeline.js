@@ -1,7 +1,10 @@
 // The timeline grid. Only the cells on screen are drawn, so long scenes stay fast.
 (function () {
 const m = globalThis.Bonewire;
-const CELL = 18, ROW = 30, RULER = 26;
+const ROW = 34, RULER = 28;
+let CELL = 18; // Width of one frame. The zoom buttons change it.
+const TINTS = ["#19b8c9", "#f2a71b", "#2fb574", "#e8553f", "#9b7bf0", "#e26aa5", "#5b93f0", "#9dbb3a"];
+const tintOf = (project, layer) => TINTS[(layer.tint ?? project.layers.indexOf(layer)) % TINTS.length];
 
 // Rows from the top: the camera, the layers (front first), then the sound if there is one.
 // get() returns { project, frame, layerId, camera, wave }. The other functions report what the user did.
@@ -31,15 +34,17 @@ function createTimeline({ scroll, space, canvas, layerList, get, onSelect, onMov
     const left = scroll.scrollLeft, top = scroll.scrollTop;
     layerList.style.transform = `translateY(${-top}px)`;
     c.setTransform(ratio, 0, 0, ratio, 0, 0);
-    c.fillStyle = "#1e2023"; c.fillRect(0, 0, w, h);
+    c.fillStyle = "#0d0f11"; c.fillRect(0, 0, w, h);
     const first = Math.floor(left / CELL), last = Math.min(project.frameCount - 1, Math.ceil((left + w) / CELL));
     const X = (f) => f * CELL - left;
 
     const backing = (y, active) => {
-      c.fillStyle = active ? "#2c3340" : "#26282c";
+      c.fillStyle = active ? "#23282d" : "#15181b";
       c.fillRect(X(0), y, project.frameCount * CELL, ROW - 1);
-      c.strokeStyle = "#363940"; c.lineWidth = 1; c.beginPath();
-      for (let f = first; f <= last + 1; f++) { c.moveTo(X(f) - 0.5, y); c.lineTo(X(f) - 0.5, y + ROW - 1); }
+      c.strokeStyle = "#ffffff12"; c.lineWidth = 1; c.beginPath();
+      for (let f = first; f <= last + 1; f++) {
+        if (CELL < 9 && f % 5) continue;
+        c.moveTo(X(f) - 0.5, y); c.lineTo(X(f) - 0.5, y + ROW - 1); }
       c.stroke();
     };
     backing(RULER - top, camera);
@@ -47,7 +52,7 @@ function createTimeline({ scroll, space, canvas, layerList, get, onSelect, onMov
     if (project.audio) {
       const y = RULER + (rowCount(project) - 1) * ROW - top, per = m.WAVE_PER_FRAME;
       backing(y, false);
-      c.fillStyle = "#6fbf8f";
+      c.fillStyle = "#2fd18a";
       if (wave) for (let i = first * per; i < Math.min(wave.length, (last + 1) * per); i++) {
         const tall = Math.max(1, wave[i] * (ROW - 8));
         c.fillRect(X(0) + (i * CELL) / per, y + (ROW - tall) / 2, CELL / per - 0.6, tall);
@@ -65,29 +70,45 @@ function createTimeline({ scroll, space, canvas, layerList, get, onSelect, onMov
         const moving = drag && !drag.keys && drag.moved && drag.layerId === layer.id && drag.from === e.start;
         const empty = project.drawings[e.drawingId].items.length === 0;
         c.globalAlpha = (layer.visible ? 1 : 0.4) * (moving ? 0.35 : 1);
-        c.fillStyle = layer.id === layerId ? "#4a7fd4" : "#56657e";
-        c.fillRect(X(e.start) + 1, y + 3, (end - e.start) * CELL - 3, 16);
-        c.fillStyle = "#fff"; c.strokeStyle = "#fff";
-        c.beginPath(); c.arc(X(e.start) + CELL / 2, y + 11, 3.5, 0, 7);
-        if (empty) c.stroke(); else c.fill();
-        if (end - e.start > 1) c.fillRect(X(e.start) + CELL, y + 10.5, (end - e.start - 1) * CELL - 7, 1);
+        const x = X(e.start) + 0.5, wide = (end - e.start) * CELL - 2, tint = tintOf(project, layer), base = c.globalAlpha;
+        c.fillStyle = tint; c.globalAlpha = base * (!camera && layer.id === layerId ? 0.62 : 0.4);
+        c.beginPath(); c.roundRect(x, y + 3, wide, 20, 4); c.fill();
+        c.globalAlpha = base;
+        c.beginPath(); c.roundRect(x, y + 3, Math.min(4, wide), 20, 2); c.fill();
+        // A small picture of the drawing, when there is room for one.
+        const image = !empty && wide >= 34 && m.drawingImage(project, e.drawingId);
+        if (image) {
+          const k = 16 / project.height;
+          c.save();
+          c.beginPath(); c.roundRect(x + 7, y + 5, Math.min(wide - 10, project.width * k), 16, 2); c.clip();
+          c.fillStyle = "#fff"; c.fillRect(x + 7, y + 5, project.width * k, 16);
+          c.drawImage(image.canvas, x + 7 + image.x * k, y + 5 + image.y * k, image.canvas.width * k, image.canvas.height * k);
+          c.restore();
+        } else if (wide >= 12) {
+          c.fillStyle = c.strokeStyle = "#fff"; c.lineWidth = 1.5;
+          c.beginPath(); c.arc(x + wide / 2 + 1, y + 13, 3, 0, 7);
+          if (empty) c.stroke(); else c.fill();
+        }
         c.globalAlpha = 1;
       });
       if (drag && !drag.keys && drag.moved && drag.layerId === layer.id) {
-        c.strokeStyle = "#ffd479"; c.lineWidth = 2; c.strokeRect(X(drag.to) + 1, y + 3, CELL - 3, 16);
+        c.strokeStyle = "#ffd479"; c.lineWidth = 2; c.strokeRect(X(drag.to) + 1, y + 3, CELL - 3, 20);
       }
-      diamonds(layer, layer.id, y + 24, X);
+      diamonds(layer, layer.id, y + 28, X);
     });
 
-    c.fillStyle = "#1e2023"; c.fillRect(0, 0, w, RULER);
-    c.fillStyle = "#ff7a59"; c.globalAlpha = 0.22; c.fillRect(X(frame), RULER, CELL - 1, h); c.globalAlpha = 1;
-    c.fillRect(X(frame), 3, CELL - 1, RULER - 6);
+    c.fillStyle = "#0d0f11"; c.fillRect(0, 0, w, RULER);
+    c.fillStyle = "#ffffff14"; c.fillRect(X(frame), RULER, CELL - 1, h);
+    c.fillStyle = "#fff"; c.fillRect(X(frame) + CELL / 2 - 0.75, RULER - 3, 1.5, h);
+    const tag = Math.max(CELL - 1, 22);
+    c.beginPath(); c.roundRect(X(frame) + CELL / 2 - tag / 2, 5, tag, RULER - 9, 6); c.fill();
     c.font = "11px system-ui, sans-serif"; c.textAlign = "center"; c.textBaseline = "middle";
     for (let f = first; f <= last; f++) {
-      const label = f === 0 || (f + 1) % 5 === 0;
-      if (!label && f !== frame) { c.fillStyle = "#555a63"; c.fillRect(X(f) + CELL / 2, RULER - 7, 1, 4); continue; }
-      if (f !== frame && Math.abs(f - frame) === 1 && f > 98) continue;
-      c.fillStyle = f === frame ? "#1b1b1b" : "#a3a7ae";
+      const every = CELL < 9 ? 20 : CELL < 14 ? 10 : 5, label = f === 0 || (f + 1) % every === 0;
+      if (label && f !== frame && Math.abs(f - frame) * CELL < 24) continue; // Room for the current number.
+      if (!label && f !== frame && CELL < 9) continue;
+      if (!label && f !== frame) { c.fillStyle = "#4a4f55"; c.fillRect(X(f) + CELL / 2, RULER - 8, 1, 4); continue; }
+      c.fillStyle = f === frame ? "#0d0f11" : "#9aa0a6";
       c.fillText(String(f + 1), X(f) + CELL / 2, RULER / 2);
     }
   }
@@ -99,7 +120,7 @@ function createTimeline({ scroll, space, canvas, layerList, get, onSelect, onMov
     const row = y < RULER ? -1 : Math.floor((y - RULER + scroll.scrollTop) / ROW);
     const layer = row > 0 ? project.layers[project.layers.length - row] : undefined;
     const target = row === 0 ? "camera" : layer ? layer.id : null;
-    return { frame, row, layer, target, low: row === 0 || (y - RULER + scroll.scrollTop) % ROW > 19 };
+    return { frame, row, layer, target, low: row === 0 || (y - RULER + scroll.scrollTop) % ROW > 23 };
   }
 
   canvas.addEventListener("pointerdown", (e) => {
@@ -138,7 +159,12 @@ function createTimeline({ scroll, space, canvas, layerList, get, onSelect, onMov
     if (x < scroll.scrollLeft) scroll.scrollLeft = Math.max(0, x - CELL * 2);
     else if (x + CELL * 2 > scroll.scrollLeft + w) scroll.scrollLeft = x + CELL * 4 - w;
   }
-  return { draw, reveal };
+  function zoom(factor) {
+    CELL = Math.min(60, Math.max(5, Math.round(CELL * factor)));
+    draw(); // Sets the new width first, so there is room to scroll.
+    reveal(); draw();
+  }
+  return { draw, reveal, zoom };
 }
-m.createTimeline = createTimeline;
+Object.assign(m, { createTimeline, tintOf });
 })();

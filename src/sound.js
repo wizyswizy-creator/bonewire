@@ -1,8 +1,17 @@
 // Loads, plays and measures the soundtrack.
 (function () {
 const m = globalThis.Bonewire;
-let context = null, playing = null;
-const audio = () => context || (context = new AudioContext());
+let context = null, playing = null, volume = null, level = 1;
+function audio() {
+  if (!context) {
+    context = new AudioContext();
+    volume = context.createGain();
+    volume.gain.value = level;
+    volume.connect(context.destination);
+  }
+  return context;
+}
+function setVolume(value) { level = value; if (volume) volume.gain.value = value; }
 
 async function decode(data) {
   const text = atob(data.slice(data.indexOf(",") + 1)), bytes = new Uint8Array(text.length);
@@ -19,7 +28,7 @@ function playSound(buffer, from, seconds) {
   if (!buffer || from >= buffer.duration) return;
   playing = audio().createBufferSource();
   playing.buffer = buffer;
-  playing.connect(audio().destination);
+  playing.connect(volume);
   playing.start(0, from, seconds);
 }
 // Loudness of small slices, for drawing the waveform: PER values for every frame.
@@ -34,5 +43,5 @@ function measure(buffer, fps) {
   }
   return out.map((v) => v / top);
 }
-Object.assign(m, { decode, playSound, stopSound, measure, WAVE_PER_FRAME: PER, soundClock: () => audio().currentTime, startAudio: () => audio().resume() });
+Object.assign(m, { setVolume, decode, playSound, stopSound, measure, WAVE_PER_FRAME: PER, soundClock: () => audio().currentTime, startAudio: () => audio().resume() });
 })();

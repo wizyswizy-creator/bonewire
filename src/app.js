@@ -11,6 +11,7 @@ let tool = "brush", playing = false, busy = false;
 let gesture = null; // The line, erase or drag in progress.
 let selected = []; // Positions of the selected items in the current drawing.
 let clipboard = [];
+let brush = "ink", sideTab = "colors", drawer = null, loop = true;
 let sound = { data: null, buffer: null, wave: null, fps: 0 };
 const view = { zoom: 1, x: 0, y: 0 };
 const history = new m.History();
@@ -40,7 +41,7 @@ const timeline = m.createTimeline({
 });
 function pick(id) {
   cameraPicked = id === "camera";
-  if (cameraPicked) setTool("move"); // So dragging the picture moves the camera.
+  if (cameraPicked) { setTool("move"); sideTab = "motion"; } // So dragging the picture moves the camera.
   else layerId = id;
 }
 
@@ -113,7 +114,9 @@ function warn(text) {
 function showStatus() {
   clearTimeout(warnTimer);
   $("status").className = "";
-  $("status").textContent = `Frame ${frame + 1} of ${project.frameCount} · ${(project.frameCount / project.fps).toFixed(1)} seconds`;
+  $("status").textContent = `Frame ${frame + 1} of ${project.frameCount}`;
+  const t = frame / project.fps, two = (n) => String(Math.floor(n)).padStart(2, "0");
+  $("clock").value = `${two(t / 60)}:${two(t % 60)}.${Math.floor((t * 10) % 10)}  /  ${(project.frameCount / project.fps).toFixed(1)}s`;
 }
 
 function refresh() {
@@ -137,7 +140,9 @@ function refresh() {
   showSelectionButtons();
   $("fps").value = project.fps;
   $("frameCount").value = project.frameCount;
-  $("layerBox").hidden = $("effectsBox").hidden = $("drawingsBox").hidden = cameraPicked;
+  showTabs();
+  drawBrushPreview();
+  $("projectName").value = project.name || "Untitled animation";
   $("layerName").value = l.name;
   $("parent").replaceChildren(new Option("Nothing", ""), ...project.layers.filter((x) => m.canParent(project, l.id, x.id)).map((x) => new Option(x.name, x.id)));
   $("parent").value = l.parent || "";
@@ -147,7 +152,7 @@ function refresh() {
   const size = `${project.width}x${project.height}`;
   if (![...$("sceneSize").options].some((o) => o.value === size)) $("sceneSize").add(new Option(`${project.width} × ${project.height}`, size));
   $("sceneSize").value = size;
-  $("play").textContent = playing ? "Pause" : "Play";
+  m.setIcon($("play"), playing ? "pause" : "play");
   showStatus();
   timeline.reveal();
   timeline.draw();
@@ -157,35 +162,38 @@ function showSelectionButtons() {
   $("paste").disabled = !clipboard.length;
 }
 
-function layerRow(text, active, onPick, note) {
+function layerRow(icon, text, active, tint, onPick, note) {
   const row = document.createElement("div");
   row.className = "layer" + (active ? " active" : "");
+  row.style.setProperty("--tint", tint);
   const name = document.createElement("span");
   name.textContent = text;
   if (note) { const em = document.createElement("em"); em.textContent = " " + note; name.append(em); }
   row.append(name);
+  m.setIcon(row, icon);
   if (onPick) row.addEventListener("click", () => { if (ready()) { onPick(); selected = []; refresh(); } });
   return row;
 }
-function rowButton(text, title, off, onClick) {
+function rowButton(icon, title, off, onClick) {
   const b = document.createElement("button");
-  b.textContent = text; b.title = title; b.className = off ? "off" : "";
+  b.title = b.ariaLabel = title; b.className = off ? "off" : "";
+  m.setIcon(b, icon);
   b.addEventListener("click", (e) => { e.stopPropagation(); if (ready()) onClick(); });
   return b;
 }
 function showLayers() {
-  const rows = [layerRow("Camera", cameraPicked, () => pick("camera"))];
+  const rows = [layerRow("camera", "Camera", cameraPicked, "#fff", () => pick("camera"))];
   for (const l of project.layers.slice().reverse()) {
     const parent = l.parent && m.getLayer(project, l.parent);
-    const row = layerRow(l.name, !cameraPicked && l.id === layerId, () => pick(l.id), parent ? "→ " + parent.name : l.masked ? "(inside)" : "");
+    const row = layerRow("layer", l.name, !cameraPicked && l.id === layerId, m.tintOf(project, l), () => pick(l.id), parent ? "→ " + parent.name : l.masked ? "(inside)" : "");
     row.append(
-      rowButton(l.visible ? "Hide" : "Show", l.visible ? "Hide this layer" : "Show this layer", !l.visible, () => commit(m.updateLayer(project, l.id, { visible: !l.visible }))),
-      rowButton(l.locked ? "Unlock" : "Lock", l.locked ? "Allow changes" : "Prevent changes", l.locked, () => commit(m.updateLayer(project, l.id, { locked: !l.locked }))));
+      rowButton(l.visible ? "eye" : "eyeOff", l.visible ? "Hide this layer" : "Show this layer", !l.visible, () => commit(m.updateLayer(project, l.id, { visible: !l.visible }))),
+      rowButton(l.locked ? "lock" : "unlock", l.locked ? "Allow changes" : "Prevent changes", l.locked, () => commit(m.updateLayer(project, l.id, { locked: !l.locked }))));
     rows.push(row);
   }
   if (project.audio) {
-    const row = layerRow("♪ " + project.audio.name, false, null);
-    row.append(rowButton("Remove", "Remove the sound", false, () => commit({ ...project, audio: null })));
+    const row = layerRow("note", project.audio.name, false, "#2fd18a", null);
+    row.append(rowButton("close", "Remove the sound", false, () => commit({ ...project, audio: null })));
     rows.push(row);
   }
   $("layerList").replaceChildren(...rows);
@@ -194,9 +202,11 @@ function showLayers() {
 function showPalette() {
   $("palette").replaceChildren(...project.palette.map((s) => {
     const b = document.createElement("button");
-    b.style.background = s.color; b.title = s.name; b.setAttribute("aria-label", s.name);
+    const chip = document.createElement("i");
+    chip.style.background = s.color;
+    b.append(chip, s.name);
     b.className = s.id === swatchId ? "active" : "";
-    b.addEventListener("click", () => { swatchId = s.id; showPalette(); });
+    b.addEventListener("click", () => { swatchId = s.id; showPalette(); drawBrushPreview(); });
     return b;
   }));
   const s = project.palette.find((x) => x.id === swatchId);
@@ -211,11 +221,10 @@ const CAMERA = [["x", "Move →", 1, 1], ["y", "Move ↓", 1, 1], ["rotation", "
 const EFFECTS = [["blur", "Blur", 1, 1], ["glow", "Glow", 1, 1], ["shadow", "Shadow", 1, 1], ["brightness", "Brightness %", 100, 5], ["saturation", "Color %", 100, 5], ["hue", "Hue °", 1, 5]];
 const LOWEST = { opacity: 0, zoom: 0.05, blur: 0, glow: 0, shadow: 0, brightness: 0, saturation: 0 };
 
-function propRow([name, text, unit, step]) {
-  const thing = m.track(project, target()), row = document.createElement("div"), label = document.createElement("label");
-  const input = document.createElement("input"), key = document.createElement("button");
-  row.className = "prop";
-  input.type = "number"; input.step = step; input.id = "prop-" + name; label.htmlFor = input.id; label.textContent = text;
+// The number box and keyframe button for one value.
+function propControls([name, text, unit, step]) {
+  const thing = m.track(project, target()), input = document.createElement("input"), key = document.createElement("button");
+  input.type = "number"; input.step = step; input.id = "prop-" + name; input.ariaLabel = text;
   input.value = Math.round(m.readValue(thing, name, frame) * unit * 100) / 100;
   input.addEventListener("change", () => {
     let value = Number(input.value) / unit;
@@ -224,14 +233,99 @@ function propRow([name, text, unit, step]) {
     if (name === "opacity") value = Math.min(1, value);
     changeValues({ [name]: value });
   });
-  const here = m.keyAt(thing, name, frame), keyed = thing.keys[name];
+  const here = m.keyAt(thing, name, frame);
   key.textContent = "◆"; key.id = "key-" + name;
   key.title = here ? "Remove this keyframe" : "Add a keyframe here";
-  key.className = (keyed ? "keyed" : "") + (here ? " here" : "");
+  key.className = "diamond" + (thing.keys[name] ? " keyed" : "") + (here ? " here" : "");
   key.addEventListener("click", () => { if (canMove()) commit(m.toggleKey(project, target(), name, frame)); });
+  return { input, key };
+}
+function propRow(prop) {
+  const row = document.createElement("div"), label = document.createElement("label"), { input, key } = propControls(prop);
+  row.className = "prop";
+  label.htmlFor = input.id; label.textContent = prop[1];
   row.append(label, input, key);
   return row;
 }
+
+// Effects are cards with a switch and a knob. Each has a highest knob value and a first value when switched on.
+const KNOBS = { blur: [60, 6], glow: [60, 10], shadow: [60, 10], brightness: [2, 1.3], saturation: [2, 1.5], hue: [360, 45] };
+function effectCard(prop) {
+  const [name, text, unit] = prop, [highest, sample] = KNOBS[name], l = layer(), normal = m.LAYER_VALUES[name];
+  const card = document.createElement("div"), head = document.createElement("div"), toggle = document.createElement("input");
+  const title = document.createElement("b"), knob = document.createElement("div"), foot = document.createElement("div"), { input, key } = propControls(prop);
+  const value = m.readValue(l, name, frame), on = value !== normal || Boolean(l.keys[name]);
+  card.className = "card" + (on ? "" : " off"); head.className = "card-top"; foot.className = "foot"; knob.className = "knob";
+  toggle.type = "checkbox"; toggle.className = "switch"; toggle.checked = on; toggle.id = "switch-" + name; toggle.ariaLabel = text;
+  toggle.addEventListener("change", () => {
+    if (!canMove()) return refresh();
+    commit(on ? m.resetValue(project, layerId, name) : m.setValues(project, layerId, frame, { [name]: sample }));
+  });
+  title.textContent = text.replace(/ [%°]$/, "");
+  const turn = (v) => knob.style.setProperty("--v", Math.min(1, Math.max(0, v / highest)));
+  turn(value);
+  knob.title = "Drag up or down";
+  knob.addEventListener("pointerdown", (e) => {
+    if (e.button || !canMove()) return;
+    knob.setPointerCapture(e.pointerId);
+    const change = preview(), y = e.clientY;
+    gesture = { pointerId: null }; // Nothing else can change the project during the drag.
+    const move = (ev) => {
+      const v = Math.min(highest, Math.max(0, value + ((y - ev.clientY) * highest) / 160)), neat = Math.round(v * unit) / unit;
+      turn(neat);
+      input.value = Math.round(neat * unit);
+      change.show(m.setValues(change.original, layerId, frame, { [name]: neat }, animate()));
+    };
+    const end = (ev) => {
+      knob.removeEventListener("pointermove", move);
+      gesture = null;
+      change.finish(ev.type === "pointercancel");
+    };
+    knob.addEventListener("pointermove", move);
+    knob.addEventListener("pointerup", end, { once: true });
+    knob.addEventListener("pointercancel", end, { once: true });
+  });
+  head.append(toggle, title); foot.append(input, key); card.append(head, knob, foot);
+  return card;
+}
+
+// ---------- tabs ----------
+function showTabs() {
+  if (cameraPicked && (sideTab === "layer" || sideTab === "swap")) sideTab = "motion";
+  if (cameraPicked && drawer === "effects") drawer = null;
+  for (const [bar, open] of [["sideTabs", sideTab], ["drawerTabs", drawer]]) {
+    for (const b of $(bar).children) {
+      b.classList.toggle("active", b.dataset.tab === open);
+      b.disabled = cameraPicked && ["layer", "swap", "effects"].includes(b.dataset.tab);
+      document.querySelector(`[data-panel="${b.dataset.tab}"]`).hidden = b.dataset.tab !== open;
+    }
+  }
+}
+for (const b of $("sideTabs").children) b.addEventListener("click", () => { sideTab = b.dataset.tab; showTabs(); });
+for (const b of $("drawerTabs").children) b.addEventListener("click", () => { drawer = drawer === b.dataset.tab ? null : b.dataset.tab; showTabs(); });
+
+// ---------- brushes ----------
+const PRESETS = [["Fine", "ink", 3], ["Ink", "ink", 6], ["Bold", "ink", 18], ["Pencil", "pencil", 8], ["Chalk", "pencil", 26]];
+function sampleLine(canvas, kind, size, color) {
+  const c = canvas.getContext("2d"), w = canvas.width, h = canvas.height;
+  const points = Array.from({ length: 41 }, (_, i) => ({ x: w * (0.08 + 0.84 * (i / 40)), y: h * (0.5 - 0.24 * Math.sin((i / 40) * Math.PI * 2)), pressure: Math.sin((i / 40) * Math.PI) }));
+  c.clearRect(0, 0, w, h);
+  m.drawStroke(c, { brush: kind, seed: 1, size, points }, color);
+}
+$("presets").replaceChildren(...PRESETS.map(([name, kind, size]) => {
+  const b = document.createElement("button"), small = m.makeCanvas(76, 40);
+  sampleLine(small, kind, Math.min(22, size * 1.6), "#1b1b1b");
+  b.append(small, name);
+  b.addEventListener("click", () => { brush = kind; $("size").value = size; $("size").dispatchEvent(new Event("input")); });
+  return b;
+}));
+function drawBrushPreview() {
+  const size = Number($("size").value);
+  sampleLine($("brushPreview"), brush, size * 2, m.colorOf(project, swatchId));
+  [...$("presets").children].forEach((b, i) => b.classList.toggle("active", PRESETS[i][1] === brush && PRESETS[i][2] === size));
+}
+const TOOL_NAMES = { select: "Select", move: "Rig", brush: "Brush", eraser: "Eraser", fill: "Paint bucket", line: "Line", rect: "Box", ellipse: "Circle", hand: "Hand" };
+
 function canMove() {
   if (!ready()) return false;
   if (playing) stop();
@@ -245,7 +339,7 @@ function showMotion() {
   const thing = m.track(project, target()), frames = m.keyFrames(thing);
   $("motionName").textContent = cameraPicked ? "Camera" : layer().name;
   $("motion").replaceChildren(...(cameraPicked ? CAMERA : MOTION).map(propRow));
-  $("effects").replaceChildren(...(cameraPicked ? [] : EFFECTS.map(propRow)));
+  $("effects").replaceChildren(...(cameraPicked ? [] : EFFECTS.map(effectCard)));
   $("prevKey").disabled = !frames.some((f) => f < frame);
   $("nextKey").disabled = !frames.some((f) => f > frame);
   const key = Object.values(thing.keys).flat().find((k) => k.frame === frame);
@@ -372,6 +466,7 @@ function drawOverlay() {
 
 // ---------- mouse and pen ----------
 wrap.addEventListener("pointerdown", (e) => {
+  if (e.target.closest("#viewTools")) return;
   if (!ready()) return;
   if (e.button === 1 || (e.button === 0 && tool === "hand")) { e.preventDefault(); return begin(e, startPan(e)); }
   if (e.button !== 0) return;
@@ -441,7 +536,7 @@ function liveLayers() {
 const round = (stroke) => { for (const p of stroke.points) for (const k of ["x", "y", "pressure"]) p[k] = Math.round(p[k] * 100) / 100; };
 const newStroke = (points) => ({
   type: "stroke", swatchId, size: Number($("size").value), points,
-  ...($("brush").value === "pencil" && { brush: "pencil", seed: Math.floor(Math.random() * 1e6) }),
+  ...(brush === "pencil" && { brush: "pencil", seed: Math.floor(Math.random() * 1e6) }),
 });
 
 function startStroke(first) {
@@ -721,6 +816,9 @@ function setTool(name) {
   wrap.dataset.tool = name;
   if (name !== "select") selected = [];
   for (const b of document.querySelectorAll("button[data-tool]")) b.classList.toggle("active", b.dataset.tool === name);
+  $("toolName").textContent = TOOL_NAMES[name];
+  for (const el of document.querySelectorAll("[data-for]")) el.hidden = !el.dataset.for.split(" ").includes(name);
+  if (name === "move" && sideTab !== "motion") { sideTab = "motion"; showTabs(); }
   showSelectionButtons();
   drawOverlay();
 }
@@ -730,6 +828,11 @@ for (const id of ["size", "smooth", "gap"]) {
   $(id).addEventListener("input", update);
   update();
 }
+$("size").addEventListener("input", drawBrushPreview);
+$("volume").addEventListener("input", (e) => m.setVolume(Number(e.target.value) / 100));
+$("projectName").addEventListener("change", (e) => { if (ready()) commit({ ...project, name: e.target.value.trim() || "Untitled animation" }); });
+$("narrower").addEventListener("click", () => timeline.zoom(0.75));
+$("wider").addEventListener("click", () => timeline.zoom(1.34));
 for (const id of ["onion", "onionBefore", "onionAfter"]) $(id).addEventListener("input", () => { if (ready()) drawStage(); });
 
 $("swatchColor").addEventListener("change", (e) => { if (ready()) commit(m.updateSwatch(project, swatchId, { color: e.target.value })); });
@@ -845,6 +948,12 @@ const actions = {
   prev: () => goTo(frame - 1),
   next: () => goTo(frame + 1),
   play: () => (playing ? stop() : play()),
+  toStart: () => goTo(0),
+  loop: () => {
+    loop = !loop;
+    $("loop").classList.toggle("on", loop);
+    $("loop").ariaPressed = String(loop);
+  },
 };
 function copyAfterHold(l, i) {
   const end = m.exposureEnd(project, l, i);
@@ -876,6 +985,7 @@ let playTimer = 0;
 async function play() {
   if (!ready() || playing) return;
   playing = true;
+  if (!loop && frame === project.frameCount - 1) frame = 0; // Play again from the start.
   selected = [];
   refresh();
   if (sound.buffer) await m.startAudio().catch(() => {});
@@ -888,6 +998,7 @@ async function play() {
   const tick = () => {
     if (!playing) return;
     let t = Math.max(0, clock() - begin);
+    if (t >= length && !loop) { frame = project.frameCount - 1; return stop(); }
     if (t >= length) {
       begin += Math.floor(t / length) * length;
       t = Math.max(0, clock() - begin);
@@ -934,14 +1045,14 @@ window.addEventListener("keydown", (e) => {
     l: () => setTool("line"), r: () => setTool("rect"), c: () => setTool("ellipse"), h: () => setTool("hand"),
     " ": actions.play, ",": actions.prev, ".": actions.next, n: actions.newDrawing, d: actions.duplicate,
     "+": actions.holdMore, "=": actions.holdMore, "-": actions.holdLess, 0: resetView,
-    delete: removeSelected, backspace: removeSelected, escape: () => { if (ready()) select([]); },
+    home: actions.toStart, delete: removeSelected, backspace: removeSelected, escape: () => { if (ready()) select([]); },
     a: () => { $("animate").checked = !$("animate").checked; },
     o: () => { $("onion").checked = !$("onion").checked; if (ready()) drawStage(); },
   };
   if (Object.hasOwn(keys, key)) { e.preventDefault(); keys[key](); }
 });
 // Buttons give the keyboard back after a mouse click, so Space always plays.
-document.addEventListener("click", (e) => { if (e.detail && e.target.closest("button, summary")) document.activeElement.blur(); });
+document.addEventListener("click", (e) => { if (e.detail && e.target.closest("button")) document.activeElement.blur(); });
 
 // ---------- saving ----------
 function download(name, blob) {
@@ -952,7 +1063,7 @@ function download(name, blob) {
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
 function saveProject() {
-  if (ready()) download("animation.bonewire", new Blob([m.serialize(project)], { type: "application/json" }));
+  if (ready()) download(fileName() + ".bonewire", new Blob([m.serialize(project)], { type: "application/json" }));
 }
 function replaceProject(next) {
   if (playing) stop();
@@ -1000,10 +1111,11 @@ let saveTimer = 0, loaded = false;
 function autosave() {
   clearTimeout(saveTimer);
   saveTimer = 0;
-  store("readwrite", (s) => s.put(project, "current")).catch(() => warn("Autosave failed. Use Save to keep your work."));
+  store("readwrite", (s) => s.put(project, "current")).then(() => { $("saved").textContent = "Autosaved"; }).catch(() => warn("Autosave failed. Use Save to keep your work."));
 }
 function scheduleAutosave() {
   if (!loaded) return;
+  $("saved").textContent = "Saving…";
   clearTimeout(saveTimer);
   saveTimer = setTimeout(autosave, 500);
 }
@@ -1011,25 +1123,29 @@ document.addEventListener("visibilitychange", () => { if (document.hidden && sav
 window.addEventListener("beforeunload", (e) => { if (saveTimer) { autosave(); e.preventDefault(); } });
 
 // ---------- export ----------
-$("export").addEventListener("change", async (e) => {
-  const kind = e.target.value;
-  e.target.value = "";
-  e.target.blur();
+const fileName = () => (project.name || "animation").replace(/[^\p{L}\p{N} _-]/gu, "").trim() || "animation";
+for (const button of document.querySelectorAll("[data-export]")) button.addEventListener("click", async () => {
+  const kind = button.dataset.export;
   if (!kind || !ready()) return;
   if (playing) stop();
   busy = true;
   const progress = (f, total) => { $("status").textContent = `Exporting frame ${f + 1} of ${total}`; };
   try {
-    if (kind === "png") download(`frame_${String(frame + 1).padStart(4, "0")}.png`, await m.framePng(project, frame));
-    else if (kind === "sequence") download("frames.zip", await m.sequenceZip(project, progress));
+    if (kind === "png") download(`${fileName()} ${String(frame + 1).padStart(4, "0")}.png`, await m.framePng(project, frame));
+    else if (kind === "sequence") download(fileName() + " frames.zip", await m.sequenceZip(project, progress));
     else {
       const voice = project.audio ? sound.buffer || (await m.decode(project.audio.data)) : null;
-      download("animation." + kind, await m.videoFile(project, kind, voice, progress));
+      download(fileName() + "." + kind, await m.videoFile(project, kind, voice, progress));
     }
   } catch (err) { alert("Export failed. " + err.message); }
   busy = false;
   refresh();
 });
+
+// Menus close once something in them has been chosen.
+for (const menu of document.querySelectorAll(".menu")) {
+  menu.addEventListener("click", (e) => { if (e.target.closest("button")) menu.hidePopover(); });
+}
 
 // ---------- start ----------
 async function start() {

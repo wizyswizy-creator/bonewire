@@ -95,6 +95,12 @@ function colorOf(project, swatchId) {
 }
 
 // ---------- movement, effects and camera ----------
+// Puts a value back to normal and removes its keyframes.
+function resetValue(project, target, name) {
+  const thing = track(project, target), { [name]: _, ...keys } = thing.keys;
+  const normal = (target === "camera" ? CAMERA_VALUES : LAYER_VALUES)[name];
+  return updateTrack(project, target, { keys, values: { ...thing.values, [name]: normal } });
+}
 // A target is a layer id, or "camera".
 const track = (project, target) => (target === "camera" ? project.camera : getLayer(project, target));
 function updateTrack(project, target, changes) {
@@ -201,7 +207,7 @@ function addLayer(project, aboveId) {
   const names = new Set(project.layers.map((l) => l.name));
   let n = project.layers.length + 1;
   while (names.has("Layer " + n)) n++;
-  const layer = createLayer("Layer " + n);
+  const layer = { ...createLayer("Layer " + n), tint: Math.max(...project.layers.map((l, i) => l.tint ?? i)) + 1 };
   const layers = project.layers.slice();
   layers.splice(project.layers.findIndex((l) => l.id === aboveId) + 1 || layers.length, 0, layer);
   return { project: { ...project, layers }, layerId: layer.id };
@@ -422,6 +428,7 @@ function checkProject(p) {
   const num = Number.isFinite;
   need(p && typeof p === "object" && p.version === 3, "unknown version");
   need(p.width >= 1 && p.width <= 8192 && p.height >= 1 && p.height <= 8192, "picture size");
+  need(p.name === undefined || typeof p.name === "string", "name");
   need(p.fps >= 1 && p.fps <= 120, "frame rate");
   need(Number.isInteger(p.frameCount) && p.frameCount >= 1 && p.frameCount <= 5000, "frame count");
   need(Array.isArray(p.palette) && p.palette.length > 0, "palette");
@@ -456,6 +463,7 @@ function checkProject(p) {
   for (const l of p.layers) {
     need(typeof l.id === "string" && num(l.z) && BLENDS.includes(l.blend) && Array.isArray(l.exposures), "layer");
     checkTrack(l, LAYER_VALUES);
+    need(l.tint === undefined || Number.isInteger(l.tint), "layer color");
     need(l.pivot === null || (num(l.pivot.x) && num(l.pivot.y)), "pivot");
     need(l.parent === null || (getLayer(p, l.parent) && loopFree(p, l)), "parent layers");
     let last = -1;
@@ -469,7 +477,7 @@ function checkProject(p) {
 }
 
 Object.assign(m, {
-  LAYER_VALUES, CAMERA_VALUES, BLENDS, EASES, track, readValue, keyAt, keyFrames, setValues, toggleKey, setEase, moveKeys,
+  LAYER_VALUES, CAMERA_VALUES, BLENDS, EASES, track, readValue, keyAt, keyFrames, setValues, resetValue, toggleKey, setEase, moveKeys,
   movePivot, pivotOf, worldMatrix, cameraMatrix, viewMatrix, canParent, setParent, substitute,
   createProject, getLayer, exposureIndexAt, drawingAt, onionDrawings, exposureEnd, frameAtTime, colorOf,
   updateLayer, addLayer, deleteLayer, moveLayer, setItems, addItem, newDrawing, setBlank, changeHold,
