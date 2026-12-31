@@ -157,3 +157,57 @@ test("moving the pivot leaves the picture where it is", () => {
   const at = () => m.apply(m.viewMatrix(p, p.layers[0], 0), { x: 33, y: 44 }), a = at();
   p = m.movePivot(p, L, 0, { x: 10, y: 20 }); near(at().x, a.x); near(at().y, a.y); m.checkProject(p);
 });
+
+test("speed curves: custom handles are saved and read back", () => {
+  let p = m.createProject(), L = p.layers[0].id;
+  p = m.addItem(p, L, 0, stroke(1));
+  p = m.setValues(p, L, 0, { x: 0 }, true); p = m.setValues(p, L, 8, { x: 100 }, true);
+  p = m.setEaseCurve(p, L, 0, [0.1, 0.2, 0.9, 0.8]);
+  const key = m.keyAt(p.layers[0], "x", 0);
+  assert.deepEqual(key.ease, [0.1, 0.2, 0.9, 0.8]); assert.equal(key.hold, false);
+  const mid = m.readValue(p.layers[0], "x", 4);
+  assert.ok(mid > 0 && mid < 100, "value moves between the keys");
+  p = m.setEase(p, L, 0, "steady");
+  assert.deepEqual(m.keyAt(p.layers[0], "x", 0).ease, [0, 0, 1, 1]);
+  m.checkProject(p);
+});
+
+test("particles: same frame gives the same result, and they die after their life", () => {
+  let p = m.createProject({ frameCount: 40 }), L = p.layers[0].id;
+  p = m.addItem(p, L, 0, stroke(1));
+  p = m.setEmitter(p, L, { perFrame: 3, life: 10, speed: 30, seed: 7 });
+  const e = m.getLayer(p, L).emitter;
+  assert.equal(e.perFrame, 3); assert.equal(e.life, 10);
+  const a = m.particlesAt(e, 12), b = m.particlesAt(e, 12);
+  assert.deepEqual(a, b, "a frame never depends on how it was reached");
+  assert.equal(m.particlesAt(e, 0).length, 1, "the first frame has its first particle");
+  assert.equal(a.length, 30, "perFrame × life particles are alive in a steady stream");
+  assert.equal(m.particlesAt(e, 100).length, 30, "the stream stays the same length later on");
+  for (const q of a) assert.ok(q.opacity > 0 && q.opacity <= 1);
+  p = m.setEmitter(p, L, null);
+  assert.equal(m.getLayer(p, L).emitter, null);
+  m.checkProject(p);
+});
+
+test("particles: bad numbers are clamped, and old files without particles still open", () => {
+  let p = m.createProject(), L = p.layers[0].id;
+  p = m.setEmitter(p, L, { perFrame: 99, life: -4, speed: NaN, gravity: 50 });
+  const e = m.getLayer(p, L).emitter;
+  assert.equal(e.perFrame, 6); assert.equal(e.life, 1); assert.equal(e.gravity, 5);
+  assert.equal(e.speed, m.EMITTER.speed, "NaN keeps the old value");
+  const old = JSON.parse(m.serialize(m.createProject()));
+  delete old.layers[0].emitter;
+  m.checkProject(m.deserialize(JSON.stringify(old)));
+});
+
+test("keep size: scales the layer by the camera's shrink, keyframes too", () => {
+  let p = m.createProject(), L = p.layers[0].id;
+  p = m.setValues(p, L, 0, { scaleX: 1, scaleY: 1 }, true);
+  p = m.setValues(p, L, 4, { scaleX: 2 }, true);
+  p = m.updateLayer(p, L, { z: 1000 }); // Twice as far: the camera halves it.
+  const q = m.keepSize(p, L), layer = m.getLayer(q, L);
+  assert.equal(layer.values.scaleX, 2, "the static size doubles");
+  assert.equal(layer.keys.scaleX.find((k) => k.frame === 4).value, 4, "keyed sizes double too");
+  const zero = m.updateLayer(p, L, { z: 0 });
+  assert.equal(m.keepSize(zero, L), zero, "nothing changes at distance 0");
+});

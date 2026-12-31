@@ -188,3 +188,23 @@ dd { margin: 0; color: var(--dim); }
 #lockError { min-height: 1.45em; color: var(--key); font-size: 13px; }
 #lockStep { margin: 14px 0 0; color: var(--dim); font-size: 13px; text-align: center; }
 #lockStep:empty { display: none; }
+
+/* Speed curve and particle controls */
+#curve { display: block; width: 100%; height: auto; border-radius: 10px; background: #0b0c0e; border: 1px solid #2a2d31; touch-action: none; cursor: crosshair; margin-top: 6px; }
+#curve[hidden], #particleFields[hidden] { display: none; }
+.actions.one { grid-template-columns: 1fr; }
+
+/* Frame pictures and Settings */
+#stripWrap { padding: 6px 10px 0; }
+#stripWrap[hidden], .spanel[hidden] { display: none; }
+#strip { display: flex; gap: 4px; overflow-x: auto; padding-bottom: 4px; }
+#strip canvas { flex: 0 0 auto; border-radius: 4px; border: 2px solid transparent; cursor: pointer; }
+#strip canvas.current { border-color: var(--key); }
+#settings { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 14px; width: min(560px, 92vw); padding: 16px 18px; }
+#settings::backdrop { background: rgba(0, 0, 0, 0.55); }
+.settings-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.settings-head h2 { margin: 0; font-size: 16px; }
+.spanel { display: grid; gap: 12px; padding: 12px 2px; min-height: 170px; align-content: start; }
+#settings label { display: flex; flex-direction: column; gap: 4px; }
+#settings label.check { flex-direction: row; align-items: center; gap: 8px; }
+#settings input[type=number], #settings select { background: var(--back); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; width: 120px; }

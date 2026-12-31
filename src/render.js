@@ -154,8 +154,24 @@ function paint(c, project, layer, frame, image, matrix, blend) {
 }
 
 // image can replace the layer's picture while the user is changing it.
+// A particle layer shows many copies of its drawing, each placed by its own particle.
+function drawParticles(c, project, layer, frame) {
+  const id = m.drawingAt(layer, frame), particles = m.particlesAt(layer.emitter, frame);
+  if (!id || particles.length === 0) return;
+  const base = m.viewMatrix(project, layer, frame), image = drawingImage(project, id, detailFor(base));
+  if (!image) return;
+  c.save();
+  c.globalCompositeOperation = layer.blend;
+  for (const p of particles) {
+    c.globalAlpha = p.opacity;
+    place(c, image, m.multiply(base, [1, 0, 0, 1, p.x, p.y]));
+  }
+  c.restore();
+}
+
 function drawLayer(c, project, layer, frame, image) {
   if (!layer.visible) return;
+  if (layer.emitter && image === undefined) return drawParticles(c, project, layer, frame);
   const matrix = m.viewMatrix(project, layer, frame), id = m.drawingAt(layer, frame);
   if (image === undefined) image = id ? drawingImage(project, id, detailFor(matrix)) : null;
   if (!image) return;

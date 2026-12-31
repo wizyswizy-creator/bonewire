@@ -141,8 +141,10 @@
           <select id="ease">
             <option value="smooth">Smooth</option><option value="steady">Steady</option><option value="slowStart">Slow start</option>
             <option value="slowEnd">Slow end</option><option value="overshoot">Overshoot</option><option value="hold">Hold, then jump</option>
+            <option value="custom" hidden>Custom curve</option>
           </select>
         </label>
+        <canvas id="curve" width="240" height="240" hidden title="Drag the two dots to change the speed curve" aria-label="Speed curve. Drag the two dots to change it."></canvas>
       </section>
       <section class="panel" data-panel="layer">
         <label>Name <input id="layerName" type="text" maxlength="40" /></label>
@@ -152,6 +154,17 @@
           <option value="source-over">Normal</option><option value="multiply">Multiply</option><option value="screen">Screen</option>
           <option value="lighter">Add</option><option value="overlay">Overlay</option></select></label>
         <label class="check" title="Shows only where the layer below has paint"><input id="masked" type="checkbox" class="switch" /> Only inside layer below</label>
+        <div class="actions one"><button id="keepSize" title="Scales this layer up so it looks the same size at its current distance">Keep size at this distance</button></div>
+        <label class="check" title="Copies this layer's drawing many times, like rain, sparks or smoke"><input id="pOn" type="checkbox" class="switch" /> Particles from this drawing</label>
+        <div id="particleFields" hidden>
+          <label>Amount per frame <input id="pRate" type="number" min="1" max="6" step="1" /></label>
+          <label>Lives (frames) <input id="pLife" type="number" min="1" max="120" step="1" /></label>
+          <label>Speed <input id="pSpeed" type="number" min="0" max="200" step="5" /></label>
+          <label>Spread (degrees) <input id="pSpread" type="number" min="0" max="360" step="5" /></label>
+          <label>Direction (degrees) <input id="pAngle" type="number" min="-360" max="360" step="5" /></label>
+          <label>Gravity (negative pulls up) <input id="pGravity" type="number" min="-5" max="5" step="0.1" /></label>
+          <p class="hint">Each particle copies the drawing shown on this layer at the current frame.</p>
+        </div>
       </section>
       <section class="panel" data-panel="swap">
         <p class="hint">Click a drawing to show it from this frame.</p><div id="library"></div>
@@ -176,6 +189,7 @@
         <button id="narrower" class="round" title="Make the timeline smaller" aria-label="Make the timeline smaller" data-icon="minus"></button>
         <button id="wider" class="round" title="Make the timeline bigger" aria-label="Make the timeline bigger" data-icon="plus"></button>
       </div>
+      <div id="stripWrap" hidden><div id="strip" title="The frames of this animation. Click one to go to it."></div></div>
       <div id="timeline">
         <div id="layerPane"><div class="corner">Layers</div><div id="layerClip"><div id="layerList"></div></div></div>
         <div id="gridScroll"><div id="gridSpace"><canvas id="grid"></canvas></div></div>
@@ -196,9 +210,40 @@
       </div>
     </footer>
 
+    <dialog id="settings" aria-label="Settings">
+      <div class="settings-head"><h2>Settings</h2><button id="settingsClose" class="pill">Done</button></div>
+      <div class="tabs" id="settingsTabs">
+        <button data-stab="general" class="active">General</button><button data-stab="drawing">Drawing</button><button data-stab="animation">Animation</button><button data-stab="timeline">Timeline</button><button data-stab="advanced">Advanced</button>
+      </div>
+      <section class="spanel" data-spanel="general">
+        <label class="check"><input type="checkbox" class="switch" data-key="autosave" /> Save automatically while I work</label>
+        <p class="hint">Your work is also kept if Bonewire closes unexpectedly.</p>
+      </section>
+      <section class="spanel" data-spanel="drawing" hidden>
+        <label>Brush size <input type="number" min="1" max="80" data-key="brushSize" /></label>
+        <label>Close gaps up to <input type="number" min="0" max="30" data-key="gap" /></label>
+        <label>Brush smoothing <input type="number" min="0" max="90" data-key="smooth" /></label>
+        <p class="hint">Changing these also changes the current brush.</p>
+      </section>
+      <section class="spanel" data-spanel="animation" hidden>
+        <label class="check"><input type="checkbox" class="switch" data-key="animateDefault" /> Turn on Animate changes when Bonewire opens</label>
+        <label class="check"><input type="checkbox" class="switch" data-key="onionDefault" /> Turn on onion skin when Bonewire opens</label>
+        <label>Steps you can undo <input type="number" min="10" max="500" data-key="undoSteps" /></label>
+      </section>
+      <section class="spanel" data-spanel="timeline" hidden>
+        <label class="check"><input type="checkbox" class="switch" data-key="showStrip" /> Show frame pictures above the timeline</label>
+        <label>Picture size <select data-key="stripWidth"><option value="60">Small</option><option value="90">Medium</option><option value="130">Large</option></select></label>
+        <p class="hint">The first 120 frames get pictures.</p>
+      </section>
+      <section class="spanel" data-spanel="advanced" hidden>
+        <p class="hint">Settings are kept in this browser. Changing them never changes your drawings.</p>
+        <div class="actions one"><button id="settingsReset">Reset all settings</button></div>
+      </section>
+    </dialog>
     <div id="menu" class="menu" popover>
       <button id="newProject">New project</button>
       <button id="open">Open…</button>
+      <button id="openSettings">Settings…</button>
       <hr />
       <button id="addPicture" title="Put a picture on this layer">Add picture…</button>
       <button id="addSound" title="Add a soundtrack">Add sound…</button>

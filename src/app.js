@@ -14,7 +14,16 @@ let clipboard = [];
 let brush = "ink", sideTab = "colors", drawer = null, loop = true;
 let sound = { data: null, buffer: null, wave: null, fps: 0 };
 const view = { zoom: 1, x: 0, y: 0 };
-const history = new m.History();
+// ---------- settings ----------
+// Kept in this browser only. Changing a setting never changes a drawing.
+const SETTING_DEFAULTS = { autosave: true, showStrip: true, stripWidth: 90, brushSize: 6, gap: 6, smooth: 40, animateDefault: false, onionDefault: true, undoSteps: 200 };
+const SETTING_LIMITS = { brushSize: [1, 80], gap: [0, 30], smooth: [0, 90], undoSteps: [10, 500], stripWidth: [40, 200] };
+function loadSettings() {
+  try { return { ...SETTING_DEFAULTS, ...JSON.parse(localStorage.getItem("bonewire-settings") || "{}") }; }
+  catch { return { ...SETTING_DEFAULTS }; }
+}
+const settings = loadSettings();
+const history = new m.History(settings.undoSteps);
 const layer = () => m.getLayer(project, layerId);
 const target = () => (cameraPicked ? "camera" : layerId);
 const drawingId = () => m.drawingAt(layer(), frame);
@@ -147,6 +156,14 @@ function refresh() {
   $("parent").replaceChildren(new Option("Nothing", ""), ...project.layers.filter((x) => m.canParent(project, l.id, x.id)).map((x) => new Option(x.name, x.id)));
   $("parent").value = l.parent || "";
   $("distance").value = l.z;
+  const em = l.emitter;
+  $("pOn").checked = !!em;
+  $("particleFields").hidden = !em;
+  if (em) {
+    $("pRate").value = em.perFrame; $("pLife").value = em.life; $("pSpeed").value = em.speed;
+    $("pSpread").value = Math.round((em.spread * 180) / Math.PI); $("pAngle").value = Math.round((em.angle * 180) / Math.PI);
+    $("pGravity").value = em.gravity;
+  }
   $("blend").value = l.blend;
   $("masked").checked = l.masked;
   const size = `${project.width}x${project.height}`;
@@ -156,6 +173,7 @@ function refresh() {
   showStatus();
   timeline.reveal();
   timeline.draw();
+  drawStrip();
 }
 function showSelectionButtons() {
   for (const id of ["copy", "flipX", "flipY", "recolor", "deleteSelection"]) $(id).disabled = !selected.length;
@@ -344,9 +362,70 @@ function showMotion() {
   $("nextKey").disabled = !frames.some((f) => f > frame);
   const key = Object.values(thing.keys).flat().find((k) => k.frame === frame);
   $("ease").disabled = !key;
-  if (key) $("ease").value = key.hold ? "hold" : Object.keys(m.EASES).find((n) => String(m.EASES[n]) === String(key.ease)) || "smooth";
+  if (key) $("ease").value = key.hold ? "hold" : Object.keys(m.EASES).find((n) => String(m.EASES[n]) === String(key.ease)) || "custom";
+  $("curve").hidden = !key || key.hold;
+  if (key && !key.hold) drawCurve(key.ease);
 }
 $("ease").addEventListener("change", (e) => { if (canMove()) commit(m.setEase(project, target(), frame, e.target.value)); });
+
+// ---------- speed curve ----------
+// Shows the speed between this key and the next. The two dots are the bezier handles;
+// dragging one changes the curve the same way the numbers in the project file do.
+const curveCanvas = $("curve"), curveCtx = curveCanvas.getContext("2d");
+const CURVE = 240, PAD = 22, PLOT = CURVE - PAD * 2;
+const curveX = (x) => PAD + x * PLOT;
+const curveY = (y) => PAD + ((1.5 - y) / 2) * PLOT; // Values from -0.5 to 1.5 fit the box.
+function drawCurve(ease) {
+  const c = curveCtx, [x1, y1, x2, y2] = ease;
+  c.clearRect(0, 0, CURVE, CURVE);
+  c.strokeStyle = "#2a2d31"; c.lineWidth = 1;
+  c.beginPath();
+  for (const v of [0, 0.5, 1]) { c.moveTo(curveX(v), PAD - 6); c.lineTo(curveX(v), CURVE - PAD + 6); }
+  for (const v of [0, 1]) { c.moveTo(PAD - 6, curveY(v)); c.lineTo(CURVE - PAD + 6, curveY(v)); }
+  c.stroke();
+  c.strokeStyle = "#4a5058";
+  c.beginPath(); c.moveTo(curveX(0), curveY(0)); c.lineTo(curveX(x1), curveY(y1));
+  c.moveTo(curveX(1), curveY(1)); c.lineTo(curveX(x2), curveY(y2)); c.stroke();
+  c.strokeStyle = "#22c3cf"; c.lineWidth = 2.5;
+  c.beginPath(); c.moveTo(curveX(0), curveY(0));
+  c.bezierCurveTo(curveX(x1), curveY(y1), curveX(x2), curveY(y2), curveX(1), curveY(1)); c.stroke();
+  c.fillStyle = "#ffc445";
+  for (const [x, y] of [[x1, y1], [x2, y2]]) { c.beginPath(); c.arc(curveX(x), curveY(y), 6, 0, Math.PI * 2); c.fill(); }
+}
+const curveKey = () => Object.values(m.track(project, target()).keys).flat().find((k) => k.frame === frame);
+// Which handle (0 or 1) is under a pointer, or -1.
+function handleAt(e) {
+  const r = curveCanvas.getBoundingClientRect(), px = (e.clientX - r.left) * CURVE / r.width, py = (e.clientY - r.top) * CURVE / r.height;
+  const key = curveKey();
+  if (!key) return -1;
+  const near = (x, y) => Math.hypot(curveX(x) - px, curveY(y) - py) < 16;
+  if (near(key.ease[0], key.ease[1])) return 0;
+  if (near(key.ease[2], key.ease[3])) return 1;
+  return -1;
+}
+curveCanvas.addEventListener("pointerdown", (e) => {
+  const which = handleAt(e);
+  if (e.button || which < 0 || !canMove()) return;
+  curveCanvas.setPointerCapture(e.pointerId);
+  const change = preview(), start = curveKey().ease.slice(), next = start.slice();
+  gesture = { pointerId: null };
+  const r = curveCanvas.getBoundingClientRect();
+  const move = (ev) => {
+    const px = (ev.clientX - r.left) * CURVE / r.width, py = (ev.clientY - r.top) * CURVE / r.height;
+    next[which * 2] = Math.min(1, Math.max(0, (px - PAD) / PLOT));
+    next[which * 2 + 1] = Math.min(1.5, Math.max(-0.5, 1.5 - ((py - PAD) / PLOT) * 2));
+    drawCurve(next);
+    change.show(m.setEaseCurve(change.original, target(), frame, next));
+  };
+  const end = (ev) => {
+    curveCanvas.removeEventListener("pointermove", move);
+    gesture = null;
+    change.finish(ev.type === "pointercancel");
+  };
+  curveCanvas.addEventListener("pointermove", move);
+  curveCanvas.addEventListener("pointerup", end, { once: true });
+  curveCanvas.addEventListener("pointercancel", end, { once: true });
+});
 function jumpKey(direction) {
   const frames = m.keyFrames(m.track(project, target()));
   const f = direction > 0 ? frames.find((x) => x > frame) : frames.findLast((x) => x < frame);
@@ -864,6 +943,20 @@ const setLayer = (changes) => { if (ready()) commit(m.updateLayer(project, layer
 $("layerName").addEventListener("change", (e) => setLayer({ name: e.target.value.trim() || "Layer" }));
 $("parent").addEventListener("change", (e) => { if (ready()) commit(m.setParent(project, layerId, e.target.value)); });
 $("distance").addEventListener("change", (e) => setLayer({ z: Math.min(9000, Math.max(-900, Number(e.target.value) || 0)) }));
+$("keepSize").addEventListener("click", () => { if (canMove()) commit(m.keepSize(project, layerId)); });
+
+// Particles: the switch turns them on with the default settings; the boxes change them.
+$("pOn").addEventListener("change", (e) => { if (ready()) commit(m.setEmitter(project, layerId, e.target.checked ? {} : null)); });
+const emitterBox = (id, read) => $(id).addEventListener("change", (e) => {
+  if (ready() && layer().emitter) commit(m.setEmitter(project, layerId, read(Number(e.target.value))));
+  else refresh();
+});
+emitterBox("pRate", (v) => ({ perFrame: v }));
+emitterBox("pLife", (v) => ({ life: v }));
+emitterBox("pSpeed", (v) => ({ speed: v }));
+emitterBox("pSpread", (v) => ({ spread: (v * Math.PI) / 180 }));
+emitterBox("pAngle", (v) => ({ angle: (v * Math.PI) / 180 }));
+emitterBox("pGravity", (v) => ({ gravity: v }));
 $("blend").addEventListener("change", (e) => setLayer({ blend: e.target.value }));
 $("masked").addEventListener("change", (e) => setLayer({ masked: e.target.checked }));
 
@@ -1019,6 +1112,7 @@ function stop() {
 
 // ---------- keyboard ----------
 window.addEventListener("keydown", (e) => {
+  if ($("settings").open) return; // Letters go to the settings box, not the tools.
   if (!loaded) return; // Still locked.
   const key = e.key.toLowerCase(), typing = e.target.matches('input[type="text"], input[type="number"], select');
   if (e.ctrlKey || e.metaKey) {
@@ -1115,6 +1209,7 @@ function autosave() {
 }
 function scheduleAutosave() {
   if (!loaded) return;
+  if (!settings.autosave) { $("saved").textContent = "Autosave is off"; return; }
   $("saved").textContent = "Saving…";
   clearTimeout(saveTimer);
   saveTimer = setTimeout(autosave, 500);
@@ -1146,6 +1241,94 @@ for (const button of document.querySelectorAll("[data-export]")) button.addEvent
 for (const menu of document.querySelectorAll(".menu")) {
   menu.addEventListener("click", (e) => { if (e.target.closest("button")) menu.hidePopover(); });
 }
+
+// ---------- frame pictures ----------
+// A row of small pictures, one per frame, above the timeline. Pictures are kept
+// until the project changes, so moving around costs nothing.
+const STRIP_MAX = 120;
+let stripState = { project: null, width: 0, thumbs: [] };
+const stripScratch = document.createElement("canvas"), stripCtx = stripScratch.getContext("2d");
+function drawStrip() {
+  $("stripWrap").hidden = !settings.showStrip;
+  if (!settings.showStrip) return;
+  const w = settings.stripWidth, h = Math.max(1, Math.round((w * project.height) / project.width));
+  if (stripState.project !== project || stripState.width !== w) stripState = { project, width: w, thumbs: [] };
+  if (stripScratch.width !== project.width || stripScratch.height !== project.height) {
+    stripScratch.width = project.width; stripScratch.height = project.height;
+  }
+  const items = [];
+  for (let f = 0; f < Math.min(project.frameCount, STRIP_MAX); f++) {
+    if (!stripState.thumbs[f]) {
+      const c = document.createElement("canvas");
+      c.width = w; c.height = h;
+      m.renderFrame(stripCtx, project, f, "#ffffff");
+      c.getContext("2d").drawImage(stripScratch, 0, 0, w, h);
+      stripState.thumbs[f] = c;
+    }
+    const c = stripState.thumbs[f];
+    c.dataset.frame = f;
+    c.classList.toggle("current", f === frame);
+    c.title = `Frame ${f + 1}`;
+    items.push(c);
+  }
+  $("strip").replaceChildren(...items);
+}
+$("strip").addEventListener("click", (e) => {
+  const c = e.target.closest("canvas[data-frame]");
+  if (c && ready()) goTo(Number(c.dataset.frame));
+});
+
+// ---------- settings window ----------
+function showSettings() {
+  for (const el of document.querySelectorAll("#settings [data-key]")) {
+    const v = settings[el.dataset.key];
+    if (el.type === "checkbox") el.checked = !!v; else el.value = v;
+  }
+}
+// Some settings act at once; the rest are read when Bonewire opens or saves.
+function applySetting(key) {
+  if (key === "showStrip" || key === "stripWidth") drawStrip();
+  if (key === "brushSize" || key === "gap" || key === "smooth") {
+    const id = key === "brushSize" ? "size" : key;
+    $(id).value = settings[key];
+    $(id).dispatchEvent(new Event("input"));
+  }
+  if (key === "undoSteps") history.limit = settings.undoSteps;
+}
+function changeSetting(key, value) {
+  const lim = SETTING_LIMITS[key];
+  settings[key] = lim ? Math.min(lim[1], Math.max(lim[0], Math.round(value))) : value;
+  try { localStorage.setItem("bonewire-settings", JSON.stringify(settings)); } catch { /* Settings last until this session ends. */ }
+  applySetting(key);
+  showSettings();
+}
+for (const el of document.querySelectorAll("#settings [data-key]")) {
+  el.addEventListener("change", () => {
+    const v = el.type === "checkbox" ? el.checked : Number(el.value);
+    if (typeof v === "number" && !Number.isFinite(v)) return showSettings();
+    changeSetting(el.dataset.key, v);
+  });
+}
+$("settingsTabs").addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  for (const btn of $("settingsTabs").children) btn.classList.toggle("active", btn === b);
+  for (const sec of document.querySelectorAll("#settings [data-spanel]")) sec.hidden = sec.dataset.spanel !== b.dataset.stab;
+});
+$("openSettings").addEventListener("click", () => { showSettings(); $("settings").showModal(); });
+$("settingsClose").addEventListener("click", () => $("settings").close());
+$("settingsReset").addEventListener("click", () => {
+  for (const k of Object.keys(SETTING_DEFAULTS)) settings[k] = SETTING_DEFAULTS[k];
+  try { localStorage.removeItem("bonewire-settings"); } catch { /* Nothing saved to remove. */ }
+  for (const k of Object.keys(SETTING_DEFAULTS)) applySetting(k);
+  showSettings();
+});
+function applyStartSettings() {
+  for (const k of ["brushSize", "gap", "smooth"]) applySetting(k);
+  $("onion").checked = settings.onionDefault;
+  $("animate").checked = settings.animateDefault;
+}
+applyStartSettings();
 
 // ---------- start ----------
 async function start() {

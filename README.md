@@ -11,6 +11,11 @@ Double-click `index.html`. It opens in Edge or Chrome, with nothing to install.
 - Rigging: attach layers to each other, set where they turn, and animate them with keyframes
 - Camera moves, with layers at different distances
 - Effects: blur, glow, shadow, color changes, blend modes and masks
+- Speed curves: drag the two handles on the Motion tab to shape how a move eases
+- Particles: rain, sparks or smoke made from the layer's drawing (Layer tab)
+- Keep size: scales a layer up so it looks the same size at its distance
+- Frame pictures: a row of small pictures of every frame above the timeline; click one to go there
+- Settings (☰ menu): autosave, brush defaults, what turns on at start, undo steps and frame picture size
 - Drawing swaps for mouths, hands and blinks
 - Pictures, a soundtrack, and export to MP4, WebM or PNG
 

@@ -39,7 +39,7 @@ function createLayer(name) {
   return {
     id: newId(), name, visible: true, locked: false, exposures: [],
     parent: null, pivot: null, z: 0, blend: "source-over", masked: false, // A null pivot means the middle.
-    values: { ...LAYER_VALUES }, keys: {},
+    values: { ...LAYER_VALUES }, keys: {}, emitter: null,
   };
 }
 
@@ -150,6 +150,64 @@ function editKeysAt(project, target, frame, change) {
 }
 const setEase = (project, target, frame, name) =>
   editKeysAt(project, target, frame, name === "hold" ? { hold: true } : { hold: false, ease: EASES[name] });
+// A custom speed curve: two handles, [x1, y1, x2, y2], as the cubic bezier uses them.
+const setEaseCurve = (project, target, frame, curve) =>
+  editKeysAt(project, target, frame, { hold: false, ease: curve.map((v) => Math.round(v * 1000) / 1000) });
+
+// ---------- particles ----------
+// A particle layer throws copies of its drawing. Each copy is worked out from the
+// frame number alone, so a jump to any frame matches what playing up to it shows.
+const EMITTER = { perFrame: 2, life: 24, speed: 40, spread: Math.PI / 4, angle: -Math.PI / 2, gravity: 1, seed: 1 };
+const MAX_PARTICLES = 3000;
+const num = (v, lo, hi, fallback) => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback);
+// Pass null to turn particles off. Missing or bad numbers keep their old value.
+function setEmitter(project, layerId, fields) {
+  if (!fields) return updateLayer(project, layerId, { emitter: null });
+  const layer = getLayer(project, layerId), old = layer.emitter || { ...EMITTER, seed: Math.floor(Math.random() * 1e6) };
+  const e = { ...old, ...fields };
+  return updateLayer(project, layerId, {
+    emitter: {
+      perFrame: Math.round(num(e.perFrame, 1, 6, old.perFrame)),
+      life: Math.round(num(e.life, 1, 120, old.life)),
+      speed: num(e.speed, 0, 200, old.speed),
+      spread: num(e.spread, 0, Math.PI * 2, old.spread),
+      angle: num(e.angle, -Math.PI * 2, Math.PI * 2, old.angle),
+      gravity: num(e.gravity, -5, 5, old.gravity),
+      seed: Math.floor(num(e.seed, 0, 1e9, old.seed)),
+    },
+  });
+}
+// Where each live particle is, relative to the layer, with its opacity.
+function particlesAt(emitter, frame) {
+  if (!emitter) return [];
+  const last = Math.floor(frame * emitter.perFrame), first = Math.max(0, Math.ceil((frame - emitter.life) * emitter.perFrame));
+  const out = [];
+  for (let i = first; i <= last && out.length < MAX_PARTICLES; i++) {
+    const age = frame - i / emitter.perFrame;
+    if (age < 0 || age >= emitter.life) continue; // Gone once its life is over.
+    const angle = emitter.angle + (m.random(emitter.seed + i * 2) - 0.5) * emitter.spread;
+    const speed = emitter.speed * (0.5 + m.random(emitter.seed + i * 2 + 1));
+    out.push({
+      x: Math.cos(angle) * speed * age,
+      y: Math.sin(angle) * speed * age + 0.5 * emitter.gravity * age * age,
+      opacity: 1 - age / emitter.life,
+    });
+  }
+  return out;
+}
+
+// Makes a layer look the same size at its current distance, by scaling it up by the
+// same amount the camera shrinks it. Scale keyframes are scaled too.
+function keepSize(project, layerId) {
+  const layer = getLayer(project, layerId), f = (FOCAL + layer.z) / FOCAL;
+  if (!(f > 0) || f === 1) return project;
+  const values = { ...layer.values, scaleX: layer.values.scaleX * f, scaleY: layer.values.scaleY * f };
+  const keys = { ...layer.keys };
+  for (const name of ["scaleX", "scaleY"]) {
+    if (keys[name]) keys[name] = keys[name].map((k) => ({ ...k, value: k.value * f }));
+  }
+  return updateLayer(project, layerId, { values, keys });
+}
 function moveKeys(project, target, from, to) {
   if (from === to) return project;
   const thing = track(project, target), keys = {};
@@ -462,6 +520,7 @@ function checkProject(p) {
   checkTrack(p.camera, CAMERA_VALUES);
   for (const l of p.layers) {
     need(typeof l.id === "string" && num(l.z) && BLENDS.includes(l.blend) && Array.isArray(l.exposures), "layer");
+    need(!l.emitter || (num(l.emitter.perFrame) && num(l.emitter.life) && num(l.emitter.speed) && num(l.emitter.gravity)), "particles");
     checkTrack(l, LAYER_VALUES);
     need(l.tint === undefined || Number.isInteger(l.tint), "layer color");
     need(l.pivot === null || (num(l.pivot.x) && num(l.pivot.y)), "pivot");
@@ -482,6 +541,7 @@ Object.assign(m, {
   createProject, getLayer, exposureIndexAt, drawingAt, onionDrawings, exposureEnd, frameAtTime, colorOf,
   updateLayer, addLayer, deleteLayer, moveLayer, setItems, addItem, newDrawing, setBlank, changeHold,
   deleteDrawing, moveExposure, setFrameCount, addSwatch, updateSwatch, deleteSwatch,
+  setEaseCurve, setEmitter, particlesAt, keepSize, EMITTER,
   History, serialize, deserialize, upgrade, checkProject,
 });
 })();
