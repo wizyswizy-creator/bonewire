@@ -6,18 +6,20 @@ const RATE = 48000;
 const toPng = (canvas) => new Promise((resolve, reject) =>
   canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("The picture could not be made."))), "image/png"));
 
-async function framePng(project, frame) {
+// seeThrough leaves out the background. A project without one is always see-through.
+const behind = (project, seeThrough) => (seeThrough || project.background.type === "none" ? undefined : "#ffffff");
+async function framePng(project, frame, seeThrough) {
   await m.loadPictures(project);
   const canvas = m.makeCanvas(project.width, project.height);
-  m.renderFrame(canvas.getContext("2d"), project, frame);
+  m.renderFrame(canvas.getContext("2d"), project, frame, behind(project, seeThrough));
   return toPng(canvas);
 }
-async function sequenceZip(project, progress) {
+async function sequenceZip(project, progress, seeThrough) {
   await m.loadPictures(project);
   const canvas = m.makeCanvas(project.width, project.height), files = [];
   for (let f = 0; f < project.frameCount; f++) {
     progress(f, project.frameCount);
-    m.renderFrame(canvas.getContext("2d"), project, f);
+    m.renderFrame(canvas.getContext("2d"), project, f, behind(project, seeThrough));
     files.push({ name: `frame_${String(f + 1).padStart(4, "0")}.png`, bytes: new Uint8Array(await (await toPng(canvas)).arrayBuffer()) });
   }
   return new Blob(m.makeZip(files), { type: "application/zip" });

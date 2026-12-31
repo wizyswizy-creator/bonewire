@@ -25,6 +25,8 @@ const ICONS = {
   camera: '<rect x="3" y="7" width="12" height="10" rx="2"/><path d="m15 11 6-3v8l-6-3"/>', note: '<path d="M9 18V6l10-2v12"/><circle cx="6.500" cy="18" r="2.500"/><circle cx="16.500" cy="16" r="2.500"/>',
   layer: '<path d="m12 4 9 5-9 5-9-5zM3 14l9 5 9-5"/>',
   effects: '<path d="M12 3v5M12 16v5M3 12h5M16 12h5M6 6l3 3M15 15l3 3M18 6l-3 3M9 15l-3 3"/>', onion: '<circle cx="9" cy="12" r="6"/><path d="M13 6.500a6 6 0 1 1 0 11"/>',
+  pick: '<path d="m13 7 4 4M5 19l1-4 8-8 3 3-8 8zM15 5l1.500-1.500a2 2 0 0 1 3 3L18 8"/>', flip: '<path d="M12 4v16M9 8 4 16h5zM15 8l5 8h-5z"/>', puppet: '<circle cx="12" cy="6" r="3" fill="currentColor"/><path d="M12 9v6M5 11l7 0 6-3M12 15l-4 6M12 15l4 6" stroke-width="3"/>',
+  sheet: '<path d="M4 5h16v14H4zM4 10h16M4 14.500h16M10 5v14"/>', flag: '<path d="M6 21V4h11l-3 4 3 4H6"/>',
   keys: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M12 10h.01M17 10h.01M8 14h8"/>', close: '<path d="m6 6 12 12M18 6 6 18"/>',
 };
 function setIcon(el, name) {

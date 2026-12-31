@@ -73,7 +73,8 @@
         </div>
       </div>
       <div class="side end">
-        <button id="tokenPill" class="pill" hidden title="Token timer"></button>
+        <button id="workspace" class="pill" title="Switch between the Beginner and Professional workspace">Professional</button>
+        <button id="previewButton" class="pill" data-icon="eye" title="Preview Mode (F): only your animation, as big as the window">Preview</button>
         <i data-icon="volume"></i><input id="volume" type="range" min="0" max="100" value="100" aria-label="Volume" title="Volume while playing" />
       </div>
     </div>
@@ -87,11 +88,15 @@
       <button data-tool="line" data-icon="line" title="Line (L). Hold Shift for straight angles" aria-label="Line (L). Hold Shift for straight angles"></button>
       <button data-tool="rect" data-icon="rect" title="Box (R). Hold Shift for a square" aria-label="Box (R). Hold Shift for a square"></button>
       <button data-tool="ellipse" data-icon="ellipse" title="Circle (C). Hold Shift for a perfect circle" aria-label="Circle (C). Hold Shift for a perfect circle"></button>
+      <button data-tool="pick" data-icon="pick" title="Pick a color (I) from your picture" aria-label="Pick a color (I) from your picture"></button>
       <button data-tool="hand" data-icon="hand" title="Hand (H): drag the view. The middle mouse button works too" aria-label="Hand (H): drag the view. The middle mouse button works too"></button>
     </nav>
 
     <main id="stageWrap"><canvas id="stage"></canvas><canvas id="overlay"></canvas>
+      <div id="nudge" hidden role="status"><span id="nudgeText"></span><button id="nudgeUse" class="pill main"></button><button id="nudgeAllow" class="pill">Allow it</button><button id="nudgeClose" class="round" data-icon="close" title="Close" aria-label="Close"></button></div>
       <div id="viewTools">
+        <button id="flipView" class="plain" title="Flip the view (X) to check your drawing. Nothing is changed" aria-label="Flip the view (X)" aria-pressed="false" data-icon="flip"></button>
+        <button id="shadowView" class="plain" title="Shadow Puppet Mode (K): shows this character as a solid shape, to check that the pose is easy to read" aria-label="Shadow Puppet Mode (K)" aria-pressed="false" data-icon="puppet"></button>
         <button id="zoomOut" class="plain" title="Zoom out" aria-label="Zoom out" data-icon="minus"></button>
         <button id="zoomFit" class="plain" title="Fit the picture to the window (0)">100%</button>
         <button id="zoomIn" class="plain" title="Zoom in. The mouse wheel works too" aria-label="Zoom in" data-icon="plus"></button>
@@ -104,6 +109,7 @@
         <div data-for="brush line rect ellipse">
           <canvas id="brushPreview" width="520" height="104"></canvas>
           <div id="presets"></div>
+          <div class="actions two"><button id="testBrush" title="Try this brush without touching your animation">Test pad</button><button id="makeBrush">Make a brush</button></div>
         </div>
         <label data-for="brush line rect ellipse eraser">Size <output id="sizeOut"></output><input id="size" type="range" min="1" max="80" value="6" /></label>
         <label data-for="brush">Smoothing <output id="smoothOut"></output><input id="smooth" type="range" min="0" max="90" value="40" /></label>
@@ -111,6 +117,7 @@
         <p data-for="fill" class="hint">Click an area to fill it, or a line to recolor it.</p>
         <p data-for="eraser" class="hint">Drag over lines to remove them. Click a filled area to remove it.</p>
         <p data-for="move" class="hint">Drag to move. Yellow dot turns, white square resizes, orange dot sets the point it turns around.</p>
+        <p data-for="pick" class="hint">Click a color in your picture to draw with it.</p>
         <p data-for="hand" class="hint">Drag to look around. Use the mouse wheel to zoom.</p>
         <div data-for="select">
           <div class="actions">
@@ -125,7 +132,7 @@
       </section>
 
       <div class="tabs" id="sideTabs">
-        <button data-tab="colors">Colors</button><button data-tab="motion">Motion</button><button data-tab="layer">Layer</button><button data-tab="swap">Swap</button>
+        <button data-tab="colors">Colors</button><button data-tab="motion" class="pro">Motion</button><button data-tab="layer" class="pro">Layer</button><button data-tab="swap">Poses</button>
       </div>
       <section class="panel" data-panel="colors">
         <div id="palette"></div>
@@ -160,6 +167,8 @@
           <option value="lighter">Add</option><option value="overlay">Overlay</option></select></label>
         <label class="check" title="Shows only where the layer below has paint"><input id="masked" type="checkbox" class="switch" /> Only inside layer below</label>
         <div class="actions one"><button id="keepSize" title="Scales this layer up so it looks the same size at its current distance">Keep size at this distance</button></div>
+        <label class="check" title="Bone Wire tells you when you draw here with another color"><input id="ruleOn" type="checkbox" class="switch" /> Watch this character's colors</label>
+        <div id="ruleColors" hidden></div>
         <label class="check" title="Copies this layer's drawing many times, like rain, sparks or smoke"><input id="pOn" type="checkbox" class="switch" /> Particles from this drawing</label>
         <div id="particleFields" hidden>
           <label>Amount per frame <input id="pRate" type="number" min="1" max="6" step="1" /></label>
@@ -172,17 +181,22 @@
         </div>
       </section>
       <section class="panel" data-panel="swap">
+        <h3>Pose library</h3>
+        <div class="row"><input id="poseName" type="text" maxlength="30" placeholder="Name this pose" aria-label="Pose name" /><button id="savePose" class="pill">Save pose</button></div>
+        <p class="hint">Saved poses work in every animation. Click one to add it as a new drawing.</p>
+        <div id="poses"></div>
+        <h3>Drawings on this layer</h3>
         <p class="hint">Click a drawing to show it from this frame.</p><div id="library"></div>
       </section>
     </aside>
 
     <footer>
       <div class="bar">
-        <button id="addLayer" class="pill" data-icon="plus" title="Add a layer">Add layer</button>
+        <span class="pro layerbar"><button id="addLayer" class="pill" data-icon="plus" title="Add a layer">Add layer</button>
         <button id="layerUp" class="round" title="Move layer up" aria-label="Move layer up" data-icon="up"></button>
         <button id="layerDown" class="round" title="Move layer down" aria-label="Move layer down" data-icon="down"></button>
         <button id="deleteLayer" class="round" title="Delete layer" aria-label="Delete layer" data-icon="trash"></button>
-        <span class="sep"></span>
+        <span class="sep"></span></span>
         <button id="newDrawing" class="pill" title="New drawing (N)">New drawing</button>
         <button id="duplicate" class="pill" title="Copy this drawing to a new one (D)">Duplicate</button>
         <button id="blank" class="pill" title="Show nothing on this layer from here">Blank</button>
@@ -190,75 +204,72 @@
         <span class="sep"></span>
         <button id="holdLess" class="pill" title="Hold one frame less (-)">Hold −</button>
         <button id="holdMore" class="pill" title="Hold one frame more (+)">Hold +</button>
+        <span class="holdbox pro" title="Holds this drawing for that many frames. Pick several drawings in the timeline with Shift or Ctrl to change them together"><input id="holdCount" type="number" min="1" max="999" value="2" aria-label="Frames to hold" /><button id="setHold">Set hold</button><button data-hold="8">8</button><button data-hold="12">12</button><button data-hold="24">24</button></span>
+        <button id="sheetButton" class="pill pro" title="Exposure sheet (T): every frame as a row, with drawing numbers" aria-pressed="false" data-icon="sheet">Sheet</button>
         <span class="grow"></span>
-        <button id="narrower" class="round" title="Make the timeline smaller" aria-label="Make the timeline smaller" data-icon="minus"></button>
-        <button id="wider" class="round" title="Make the timeline bigger" aria-label="Make the timeline bigger" data-icon="plus"></button>
       </div>
       <div id="stripWrap" hidden><div id="strip" title="The frames of this animation. Click one to go to it."></div></div>
       <div id="timeline">
-        <div id="layerPane"><div class="corner">Layers</div><div id="layerClip"><div id="layerList"></div></div></div>
+        <div id="layerPane"><div class="corner">Layers<span class="grow"></span><button id="narrower" class="plain" title="Make the timeline smaller" aria-label="Make the timeline smaller" data-icon="minus"></button><button id="wider" class="plain" title="Make the timeline bigger" aria-label="Make the timeline bigger" data-icon="plus"></button></div><div id="layerClip"><div id="layerList"></div></div></div>
         <div id="gridScroll"><div id="gridSpace"><canvas id="grid"></canvas></div></div>
+      </div>
+      <div id="sheet" hidden>
+        <div class="sheet-tools"><label>This frame shows drawing <input id="sheetNumber" type="number" min="1" title="Type another number to swap the drawing from this frame" /></label><button id="sheetKey" class="pill" title="Marks the most important drawings of a movement">Key pose ◆</button><span class="hint">Click a box to go there. │ is a held drawing, × is blank.</span></div>
+        <div id="sheetHead" class="sheet-row"></div><div id="sheetBody"><div id="sheetSpace"></div></div>
       </div>
       <div class="drawer" data-panel="effects" hidden><div id="effects"></div></div>
       <div class="drawer" data-panel="onionskin" hidden>
         <div class="cards">
           <div class="card"><div class="card-top"><input id="onion" type="checkbox" class="switch" checked aria-label="Show onion skin" /><b>Onion skin (O)</b></div>
-            <p class="hint">Shows nearby drawings while you draw. Earlier ones are red, later ones are blue.</p></div>
-          <div class="card"><div class="card-top"><b>Drawings before</b></div><input id="onionBefore" type="number" min="0" max="5" value="1" aria-label="Drawings before" /></div>
-          <div class="card"><div class="card-top"><b>Drawings after</b></div><input id="onionAfter" type="number" min="0" max="5" value="1" aria-label="Drawings after" /></div>
+            <p class="hint">Shows nearby drawings while you draw. It never shows in your video.</p></div>
+          <div class="card wide"><label>Drawings before <output id="onionBeforeOut"></output><input id="onionBefore" type="range" min="0" max="10" /></label><label>Drawings after <output id="onionAfterOut"></output><input id="onionAfter" type="range" min="0" max="10" /></label></div>
+          <div class="card wide"><label>Strength <output id="onionOpacityOut"></output><input id="onionOpacity" type="range" min="10" max="100" step="5" /></label>
+            <div class="row"><label class="colorpick">Before <input id="onionPast" type="color" /></label><label class="colorpick">After <input id="onionNext" type="color" /></label></div></div>
+          <div class="card wide"><div id="onionPairs"></div><button id="onionReset" class="pill">Reset</button><p id="onionSame" class="notice" hidden>These two colors look alike. Before and after will be hard to tell apart.</p></div>
+        </div>
+      </div>
+      <div class="drawer" id="notesPanel" data-panel="notes" hidden>
+        <div class="notes">
+          <section><form id="notesForm" class="row"><input id="notesText" type="text" maxlength="300" placeholder="Note for this frame" aria-label="Note for this frame" /><button class="pill">Add note</button></form><div id="notesList" class="list"></div></section>
+          <section><form id="bookmarksForm" class="row"><input id="bookmarksText" type="text" maxlength="60" placeholder="Bookmark this frame as" aria-label="Bookmark name" /><button class="pill">Add bookmark</button></form><div id="bookmarksList" class="list"></div></section>
         </div>
       </div>
       <div id="bottom">
-        <div class="tabs" id="drawerTabs"><button data-tab="effects" data-icon="effects">Effects</button><button data-tab="onionskin" data-icon="onion">Onion skin</button></div>
+        <div class="tabs" id="drawerTabs"><button data-tab="effects" class="pro" data-icon="effects">Effects</button><button data-tab="onionskin" data-icon="onion">Onion skin</button><button data-tab="notes" data-icon="flag">Notes</button></div>
         <span id="status" role="status"></span>
         <button id="ipadLight" class="pill" hidden></button>
         <button class="pill" popovertarget="shortcuts" data-icon="keys">Shortcuts</button>
       </div>
     </footer>
 
-    <dialog id="tokens" aria-label="Bone Wire tokens">
-      <section id="tokensHome">
-        <i class="mark" data-icon="logo"></i>
-        <h2>WELCOME TO BONE WIRE</h2><p class="lead">YOUR ANIMATION TIME STARTS HERE</p>
-        <p class="amount"><b data-token="balance">0</b> TOKENS</p>
-        <p class="hint" id="tokenNone">You need tokens to start. Redeem a code to add some.</p>
-        <button id="tokenEnter" class="main wide">Continue to Bone Wire</button>
-        <div class="actions"><button data-token-view="Redeem">Redeem code</button><button data-token-view="Membership">View membership</button><button data-token-view="Info">Token information</button></div>
-        <button id="tokenSaveHome" data-token-save class="link">Save my last animation to a file</button>
-      </section>
+    <dialog id="tokens" class="window small" aria-label="Bone Wire tokens">
       <section id="tokensRedeem" hidden>
         <h2>REDEEM YOUR BONE WIRE CODE</h2>
         <form id="tokenForm"><label for="tokenCode">Code</label><input id="tokenCode" type="text" autocomplete="off" spellcheck="false" maxlength="100" aria-describedby="tokenError" />
           <p id="tokenError" role="alert"></p><button id="tokenSubmit" class="main wide">REDEEM</button></form>
-        <button type="button" data-token-back class="link">Back</button>
+        <button type="button" data-token-back class="link">Close</button>
       </section>
       <section id="tokensDone" hidden>
         <h2>CONGRATULATIONS!</h2><p><b id="tokenReward"></b> TOKENS HAVE BEEN ADDED TO YOUR BONE WIRE ACCOUNT.</p>
-        <p class="amount"><b data-token="balance"></b> TOKENS</p><button id="tokenGo" class="main wide">Continue to Bone Wire</button>
+        <p class="amount"><b data-token="balance"></b> TOKENS</p><button data-token-back class="main wide">Back to Bone Wire</button>
       </section>
       <section id="tokensMembership" hidden>
         <h2>MEMBERSHIP</h2><p class="notice">Buying is not available yet. These are ideas for plans, and nothing here can charge you.</p>
         <div class="plans">
-          <div><h3>Monthly</h3><p>5,000 tokens each month, about 100 hours</p><button disabled>Not available yet</button></div>
-          <div><h3>Annual</h3><p>60,000 tokens each year, about 1,200 hours</p><button disabled>Not available yet</button></div>
-          <div><h3>Extra tokens</h3><p>1,000 tokens once, about 20 hours</p><button disabled>Not available yet</button></div>
+          <div><h3>Monthly</h3><p>5,000 tokens each month</p><button disabled>Not available yet</button></div>
+          <div><h3>Annual</h3><p>60,000 tokens each year</p><button disabled>Not available yet</button></div>
+          <div><h3>Extra tokens</h3><p>1,000 tokens once</p><button disabled>Not available yet</button></div>
         </div>
         <p class="hint">Your membership: none. Prices and renewal dates will show here when plans open.</p>
-        <button data-token-back class="link">Back</button>
+        <button data-token-back class="link">Close</button>
       </section>
       <section id="tokensInfo" hidden>
         <h2>HOW TOKENS WORK</h2>
-        <ul><li>Bone Wire uses <b data-token="rate"></b> while the workspace is open. That is 25 tokens for 30 minutes.</li>
-          <li>The timer starts when you click <b>Continue to Bone Wire</b>.</li>
-          <li>It stops when you close Bone Wire or click <b>End session</b> in Settings, Tokens. It also stops while your computer sleeps.</li>
-          <li>The opening film, the access code and these screens use no tokens.</li>
-          <li>If your tokens run out, your animation stays open so you can save it. Nothing is deleted.</li></ul>
-        <button data-token-back class="link">Back</button>
-      </section>
-      <section id="tokensOut" hidden>
-        <h2>YOUR TOKENS HAVE RUN OUT</h2><p>Redeem a code to continue. Your animation is safe and still open.</p>
-        <button class="main wide" data-token-view="Redeem">Redeem code</button>
-        <div class="actions two"><button data-token-save>Save my animation</button><button data-token-view="Membership">View membership</button></div>
+        <ul><li>Drawing and animating never use tokens. There is no timer, so take as long as you like.</li>
+          <li>Everything in this version is free to use, with or without tokens.</li>
+          <li>Tokens you redeem are kept on this computer for extras that may come later. Nothing spends them now.</li>
+          <li>If an extra ever needs tokens, Bone Wire will show the price and ask you first.</li></ul>
+        <button data-token-back class="link">Close</button>
       </section>
     </dialog>
     <dialog id="ipad" aria-labelledby="ipadTitle">
@@ -315,13 +326,21 @@
     <dialog id="settings" aria-label="Settings">
       <div class="settings-head"><h2>Settings</h2><button id="settingsClose" class="pill">Done</button></div>
       <div class="tabs" id="settingsTabs">
-        <button data-stab="general" class="active">General</button><button data-stab="drawing">Drawing</button><button data-stab="animation">Animation</button><button data-stab="timeline">Timeline</button><button data-stab="tokens">Tokens</button><button data-stab="advanced">Advanced</button>
+        <button data-stab="general" class="active">General</button><button data-stab="look">Look</button><button data-stab="drawing">Drawing</button><button data-stab="animation">Animation</button><button data-stab="timeline">Timeline</button><button data-stab="tokens">Tokens</button><button data-stab="advanced">Advanced</button>
       </div>
       <section class="spanel" data-spanel="general">
         <label class="check"><input type="checkbox" class="switch" data-key="autosave" /> Save automatically while I work</label>
         <p class="hint">Your work is also kept if Bonewire closes unexpectedly.</p>
         <label class="check"><input type="checkbox" class="switch" data-key="askIpad" /> Ask about drawing on an iPad when Bonewire opens</label>
-        <div class="actions one"><button id="introAgain">Play the opening film</button></div>
+        <label class="check"><input type="checkbox" class="switch" data-key="showHome" /> Show My animations when Bone Wire opens</label>
+        <div class="actions two"><button id="introAgain">Play the opening film</button><button id="welcomeAgain">Ask the first questions again</button></div>
+      </section>
+      <section class="spanel" data-spanel="look" hidden>
+        <label>Theme <select data-key="theme" data-text><option value="original">Original</option><option value="neon">Neon Night</option><option value="comic">Comic Bold</option><option value="sketch">Clean Sketch</option></select></label>
+        <label class="check"><input type="checkbox" class="switch" data-key="themeOnion" /> Use this theme's onion skin colors</label>
+        <label>Sound effects <select data-key="sounds" data-text><option value="off">Off</option><option value="soft">Soft</option><option value="arcade">Arcade</option><option value="comic">Comic</option><option value="paper">Paper</option></select></label>
+        <label>Workspace <select data-key="workspace" data-text><option value="beginner">Beginner</option><option value="professional">Professional</option></select></label>
+        <p class="hint">These only change Bone Wire itself, never your animation or your video.</p>
       </section>
       <section class="spanel" data-spanel="drawing" hidden>
         <label>Brush size <input type="number" min="1" max="80" data-key="brushSize" /></label>
@@ -344,12 +363,11 @@
         <p class="hint" id="tokenOnlyWindows">Tokens are part of the Windows program. This web page version doesn't use them.</p>
         <div id="tokenPanel">
           <dl class="facts">
-            <dt>Tokens remaining</dt><dd data-token="balance"></dd><dt>Session time</dt><dd data-token="session"></dd><dt>Tokens used this session</dt><dd data-token="used"></dd>
-            <dt>Time left at this rate</dt><dd data-token="left"></dd><dt>Usage rate</dt><dd data-token="rate"></dd>
+            <dt>Tokens</dt><dd data-token="balance"></dd>
           </dl>
+          <p class="hint">Drawing never uses tokens and is never timed.</p>
           <div class="actions two"><button data-token-view="Redeem">Redeem code</button><button data-token-view="Membership">View membership</button></div>
-          <div class="actions two"><button data-token-view="Info">Token information</button><button id="tokenEnd" title="Stops using tokens and goes back to the token screen">End session</button></div>
-          <label class="check"><input type="checkbox" class="switch" data-key="tokenWarnings" /> Tell me when tokens are running low</label>
+          <div class="actions one"><button data-token-view="Info">Token information</button></div>
           <h3>History</h3><ul id="tokenHistory"></ul>
         </div>
       </section>
@@ -359,32 +377,43 @@
       </section>
     </dialog>
     <div id="menu" class="menu" popover>
-      <button id="newProject">New project</button>
-      <button id="open">Open…</button>
-      <button id="openSettings">Settings…</button>
-      <button id="openIpad">iPad Connect…</button>
+      <button id="newProject">New animation…</button>
+      <button id="openHome">My animations…</button>
+      <button id="open">Open a file…</button>
       <hr />
+      <button id="openProjectSettings">Project settings…</button>
+      <button id="openVersions">Versions…</button>
+      <button id="openFinish">Finish Line…</button>
       <button id="addPicture" title="Put a picture on this layer">Add picture…</button>
       <button id="addSound" title="Add a soundtrack">Add sound…</button>
       <hr />
-      <label>Picture size <select id="sceneSize"></select></label>
+      <button id="openLessons">Lessons…</button>
+      <button id="openIpad">iPad Connect…</button>
+      <button id="openSettings">Settings…</button>
     </div>
     <div id="exportMenu" class="menu" popover>
       <button data-export="mp4">Video (MP4)</button>
       <button data-export="webm">Video (WebM)</button>
+      <button data-export="gif">Animated GIF</button>
       <button data-export="sequence">All frames (PNG in a zip)</button>
       <button data-export="png">This frame (PNG)</button>
+      <hr />
+      <label class="check"><input id="exportClear" type="checkbox" class="switch" /> PNG without background</label>
     </div>
     <div id="shortcuts" class="menu" popover>
       <h2>Shortcuts</h2>
       <dl>
         <dt>V, M, H</dt><dd>Select, rig, hand</dd>
         <dt>B, E, G</dt><dd>Brush, eraser, paint bucket</dd>
-        <dt>L, R, C</dt><dd>Line, box, circle</dd>
+        <dt>L, R, C, I</dt><dd>Line, box, circle, pick a color</dd>
         <dt>Space</dt><dd>Play or pause</dd>
         <dt>, and .</dt><dd>Previous and next frame</dd>
         <dt>N, D</dt><dd>New drawing, duplicate</dd>
         <dt>+ and −</dt><dd>Hold longer or shorter</dd>
+        <dt>Shift or Ctrl + click</dt><dd>Pick several drawings</dd>
+        <dt>F, T</dt><dd>Preview Mode, exposure sheet</dd>
+        <dt>X, K</dt><dd>Flip the view, shadow puppet</dd>
+        <dt>[ and ]</dt><dd>Previous and next bookmark</dd>
         <dt>A, O</dt><dd>Animate changes, onion skin</dd>
         <dt>Mouse wheel, 0</dt><dd>Zoom, fit to window</dd>
         <dt>Ctrl+Z, Ctrl+Y</dt><dd>Undo, redo</dd>
@@ -402,17 +431,28 @@
   <script src="src/math.js"></script>
   <script src="src/model.js"></script>
   <script src="src/fill.js"></script>
+  <script src="src/changes.js"></script>
+  <script src="src/brushes.js"></script>
   <script src="src/zip.js"></script>
   <script src="src/render.js"></script>
   <script src="src/sound.js"></script>
   <script src="src/export.js"></script>
+  <script src="src/gif.js"></script>
+  <script src="src/library.js"></script>
   <script src="src/timeline.js"></script>
   <script src="src/icons.js"></script>
+  <script src="src/ui.js"></script>
   <script src="src/lock.js"></script>
   <script src="src/intro.js"></script>
   <script src="vendor/qrcode.js"></script>
   <script src="src/ipad.js"></script>
   <script src="src/tokens.js"></script>
   <script src="src/app.js"></script>
+  <script src="src/setup.js"></script>
+  <script src="src/home.js"></script>
+  <script src="src/timing.js"></script>
+  <script src="src/lab.js"></script>
+  <script src="src/look.js"></script>
+  <script src="src/lessons.js"></script>
 </body>
 </html>

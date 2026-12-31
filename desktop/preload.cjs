@@ -9,8 +9,5 @@ contextBridge.exposeInMainWorld("bonewireIpad", {
 });
 contextBridge.exposeInMainWorld("bonewireTokens", {
   status: () => ipcRenderer.invoke("tokens-status"),
-  start: () => ipcRenderer.invoke("tokens-start"),
-  end: () => ipcRenderer.invoke("tokens-end"),
   redeem: (code) => ipcRenderer.invoke("tokens-redeem", String(code).slice(0, 100)),
-  onTick: (fn) => ipcRenderer.on("tokens-tick", (_e, state, status) => fn(state, status)),
 });

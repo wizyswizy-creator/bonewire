@@ -1,0 +1,94 @@
+// How Bone Wire looks and sounds: themes, the two workspaces, sound effects and Preview Mode.
+(function () {
+const m = globalThis.Bonewire, { el, button } = m, app = m.app, $ = (id) => document.getElementById(id);
+
+// ---------- themes ----------
+// The colors themselves are in style.css. These are for the timeline, which is a canvas.
+// The area around your picture stays gray in every theme, so your colors look right.
+const TIMELINES = {
+  original: { back: "#0d0f11", row: "#15181b", rowOn: "#23282d", line: "#ffffff12", mark: "#ffffff14", head: "#fff", headText: "#0d0f11", text: "#9aa0a6", dim: "#4a4f55", pick: "#ffc445" },
+  neon: { back: "#0a0716", row: "#130e26", rowOn: "#25194a", line: "#b98cff1c", mark: "#ff5fd21f", head: "#ff5fd2", headText: "#0a0716", text: "#b3a6dd", dim: "#51437c", pick: "#fff36b" },
+  comic: { back: "#141a33", row: "#1c2447", rowOn: "#2c3870", line: "#ffffff1f", mark: "#ffd23f26", head: "#ffd23f", headText: "#141a33", text: "#c3cbee", dim: "#5a669f", pick: "#ffd23f" },
+  sketch: { back: "#e7e4dc", row: "#f6f4ee", rowOn: "#dcd8cc", line: "#00000014", mark: "#0000000f", head: "#2b2b2b", headText: "#fff", text: "#5c5a54", dim: "#aaa69b", pick: "#c2571a" },
+};
+const ONIONS = { neon: ["#ff3fb4", "#1fb5ff"], comic: ["#e8452c", "#1d5fd6"], sketch: ["#b5482a", "#2d6a8f"] };
+m.onionColors = () => { const s = app.settings; return (s.themeOnion && ONIONS[s.theme]) || [s.onionPast, s.onionNext]; };
+m.applyLook = () => {
+  const s = app.settings, theme = Object.hasOwn(TIMELINES, s.theme) ? s.theme : "original", easy = s.workspace === "beginner";
+  document.documentElement.dataset.theme = theme;
+  Object.assign(m.timelineLook, TIMELINES[theme]);
+  document.body.classList.toggle("beginner", easy);
+  $("workspace").textContent = easy ? "Beginner" : "Professional";
+  for (const [id, plain, simple] of [["newDrawing", "New drawing", "Add frame"], ["duplicate", "Duplicate", "Copy frame"], ["deleteDrawing", "Delete", "Delete frame"], ["holdLess", "Hold −", "Hold shorter"], ["holdMore", "Hold +", "Hold longer"]]) $(id).textContent = easy ? simple : plain;
+  if (easy) { m.closeSheet(); app.pick(app.layerId); app.showTab("colors"); app.closeDrawer(); }
+  app.placeStage();
+  app.refresh();
+};
+$("workspace").addEventListener("click", () => { if (app.ready()) app.changeSetting("workspace", app.settings.workspace === "beginner" ? "professional" : "beginner"); });
+
+// ---------- sound effects ----------
+// Made with simple tones, so there are no sound files. Off unless the user chooses a set.
+// type, notes in Hz for each event, how long each note is
+const SETS = { soft: ["sine", { add: [520], remove: [330], done: [523, 659, 784] }, 0.09], arcade: ["square", { add: [440, 880], remove: [440, 220], done: [523, 659, 784, 1047] }, 0.06], comic: ["triangle", { add: [300, 620], remove: [500, 180], done: [392, 523, 659, 1047] }, 0.08], paper: ["noise", { add: [2600], remove: [1200], done: [2600, 3400, 4200] }, 0.07] };
+let speaker = null;
+m.playEffect = (name) => {
+  const set = SETS[app.settings.sounds];
+  if (!set || app.playing) return;
+  try {
+    speaker ||= new AudioContext();
+    if (speaker.state === "suspended") speaker.resume();
+    const [type, notes, long] = set;
+    notes[name].forEach((hz, i) => {
+      const at = speaker.currentTime + 0.01 + i * long, gain = speaker.createGain();
+      let from;
+      if (type === "noise") {
+        const b = speaker.createBuffer(1, Math.ceil(speaker.sampleRate * long), speaker.sampleRate), d = b.getChannelData(0), f = speaker.createBiquadFilter();
+        for (let k = 0; k < d.length; k++) d[k] = m.random(k + i * 99) * 2 - 1;
+        from = speaker.createBufferSource(); from.buffer = b; f.type = "bandpass"; f.frequency.value = hz; from.connect(f).connect(gain);
+      } else { from = speaker.createOscillator(); from.type = type; from.frequency.value = hz; from.connect(gain); }
+      gain.gain.setValueAtTime(0.0001, at); gain.gain.exponentialRampToValueAtTime(type === "square" ? 0.03 : 0.07, at + 0.008); gain.gain.exponentialRampToValueAtTime(0.0001, at + long * 1.6);
+      gain.connect(speaker.destination); from.start(at); from.stop(at + long * 1.7);
+    });
+  } catch { /* No sound output. Nothing depends on it. */ }
+};
+let heard = null;
+app.onRefresh(() => {
+  const p = app.project, now = { id: p.id, count: p.layers.reduce((n, l) => n + l.exposures.length, 0) };
+  if (heard && heard.id === now.id && heard.count !== now.count) m.playEffect(now.count > heard.count ? "add" : "remove");
+  heard = now;
+});
+
+// ---------- Preview Mode ----------
+// Only the animation, as big as the window, with nothing to draw on by accident.
+let speed = 1, was = null;
+const play = button("", () => (app.playing ? app.stop() : app.play()), { id: "watchPlay", class: "plain big", icon: "play", ariaLabel: "Play or pause" }), count = el("output", { id: "watchFrame" });
+const SPEEDS = [[1, "Normal speed"], [0.5, "Half speed"], [0.25, "Quarter speed"]], pace = button(SPEEDS[0][1], () => {
+  const again = app.playing;
+  speed = SPEEDS[(SPEEDS.findIndex(([v]) => v === speed) + 1) % SPEEDS.length][0];
+  pace.textContent = SPEEDS.find(([v]) => v === speed)[1] + (speed < 1 && app.project.audio ? ", no sound" : "");
+  if (again) app.stop();
+  app.setSpeed(speed);
+  if (again) app.play();
+}, { id: "watchSpeed", class: "pill" });
+const cover = el("div", { id: "watch", hidden: true }, el("div", { class: "watch-bar" }, button("", () => app.goTo(app.frame - 1), { class: "plain", icon: "prev", ariaLabel: "Previous frame" }), play, button("", () => app.goTo(app.frame + 1), { class: "plain", icon: "next", ariaLabel: "Next frame" }), count, pace, button("Close preview", () => m.watch(), { id: "watchClose", class: "pill" })));
+$("app").append(cover);
+cover.addEventListener("click", (e) => { if (e.target === cover) play.click(); });
+m.watch = () => {
+  if (!app.ready()) return;
+  const on = !was;
+  if (app.playing) app.stop();
+  if (on) { was = app.frame; speed = 1; pace.textContent = SPEEDS[0][1]; } else was = null;
+  cover.hidden = !on;
+  document.body.classList.toggle("watching", on);
+  app.setWatching(on, 1);
+  app.refresh();
+  if (on) app.play();
+};
+m.watchKey = (key, e) => {
+  const keys = { escape: m.watch, f: m.watch, " ": () => play.click(), arrowleft: () => app.goTo(app.frame - 1), ",": () => app.goTo(app.frame - 1), arrowright: () => app.goTo(app.frame + 1), ".": () => app.goTo(app.frame + 1) };
+  if (Object.hasOwn(keys, key)) { e.preventDefault(); keys[key](); }
+};
+$("previewButton").addEventListener("click", () => m.watch());
+m.showWatch = () => { if (was === null) return; m.setIcon(play, app.playing ? "pause" : "play"); count.value = `${app.frame + 1} / ${app.project.frameCount}`; };
+app.onRefresh(m.showWatch);
+})();

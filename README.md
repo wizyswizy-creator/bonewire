@@ -17,16 +17,25 @@ Double-click `index.html`. It opens in Edge or Chrome, with nothing to install.
 - Frame pictures: a row of small pictures of every frame above the timeline; click one to go there
 - iPad Connect: draw on an iPad with an Apple Pencil over your home Wi-Fi (Windows program only)
 - Opening film: plays once after installing; Settings, General plays it again
-- Tokens: 50 for each hour the workspace is open, with a live timer and redeem codes (Windows program only)
+- New animation: templates, size, FPS, length and background; Project settings changes them later and asks first
+- My animations: every animation as a picture, plus older versions you can go back to
+- Timing: Set hold for one or many drawings, an exposure sheet, notes, bookmarks, and onion skin up to 10 drawings each way
+- Brushes: glitter, crayon, spray, marker, and a brush maker with a test pad
+- Pose library, colors that belong to a character, and a color picker
+- Preview Mode, Shadow Puppet Mode, a flipped view, four themes and optional sound effects
+- Beginner and Professional workspaces, and six lessons
+- Finish Line: a list of what may still need work, with a check for fast flashes
+- Tokens: a balance and redeem codes (Windows program only). Drawing never uses tokens and is never timed
 - Settings (☰ menu): autosave, brush defaults, what turns on at start, undo steps and frame picture size
 - Drawing swaps for mouths, hands and blinks
-- Pictures, a soundtrack, and export to MP4, WebM or PNG
+- Pictures, a soundtrack, and export to MP4, WebM, GIF or PNG
 
 ## Keys
 - V select, M rig (moves the whole layer or the camera), H hand, mouse wheel zoom, 0 fit
 - B brush, E eraser, G paint bucket, L line, R box, C circle
 - N new drawing, D duplicate, + and - hold longer or shorter, O onion skin
 - A animate changes: moving things makes keyframes
+- I pick a color, X flip the view, K shadow puppet, F Preview Mode, T exposure sheet, [ and ] bookmarks
 - Space play, comma and period previous and next frame
 - Ctrl+Z undo, Ctrl+Y redo, Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+A, Ctrl+S save
 
@@ -45,10 +54,16 @@ Open this folder in Visual Studio Code. After changing a file, save it and refre
 - `src/icons.js`: the icons
 - `src/intro.js`: the opening film, drawn from the time alone. `assets/intro-app.webp` is a photograph of the app
 - `src/ipad.js`, `ipad/`, `desktop/ipad-server.js`: the iPad window, the page the iPad opens, and the local server between them
-- `src/tokens.js`, `desktop/tokens.js`: the token screens, and the balance, timer and codes behind them
+- `src/tokens.js`, `desktop/tokens.js`: the token screens, and the balance and codes behind them
 - `desktop/codes.json`: redeem codes in scrambled form. `tools/make-code.mjs` adds one or turns one off
 - `build/installer.nsh`: the two questions before the setup wizard
 - `vendor/qrcode.js`: QR codes by Kazuhiko Arase (MIT license)
+- `src/changes.js`: holds, frame rate, canvas size, notes and character colors
+- `src/brushes.js`: the textured brushes and brushes people make
+- `src/gif.js`: animated GIF files
+- `src/library.js`: animations, versions and poses kept on this computer
+- `src/ui.js`, `src/setup.js`, `src/home.js`: windows, New animation, Project settings and My animations
+- `src/timing.js`, `src/lab.js`, `src/look.js`, `src/lessons.js`: sheet and notes, brush maker and poses, themes and Preview Mode, lessons
 - `src/zip.js`: packs exported frames into a zip
 - `src/lock.js`: the access code screen
 - `desktop/main.js`: the window for the Windows program

@@ -28,6 +28,7 @@ function drawStroke(c, stroke, color, from = 0) {
     for (let i = from; i < pts.length; i++) pencilPiece(c, stroke, i);
     return;
   }
+  if (m.brushPieces && m.brushPieces(c, stroke, color, from)) return;
   c.lineCap = "round";
   if (pts.length === 1) {
     c.beginPath();
@@ -61,6 +62,7 @@ function picture(data) {
 }
 function loadPictures(project) {
   const all = Object.values(project.drawings).flatMap((d) => d.items.filter((it) => it.type === "image"));
+  if (project.background.type === "image") all.push(project.background);
   return Promise.all(all.map((it) => picture(it.data).done));
 }
 
@@ -77,7 +79,16 @@ function drawItems(c, project, items) {
     c.fillStyle = m.colorOf(project, it.swatchId);
     for (let i = 0; i < it.runs.length; i += 3) c.fillRect(it.runs[i + 1], it.runs[i], it.runs[i + 2] - it.runs[i + 1] + 1, 1);
   }
-  for (const it of items) if (it.type === "stroke") drawStroke(c, it, m.colorOf(project, it.swatchId));
+  for (const it of items) if (it.type === "stroke") drawWhole(c, it, m.colorOf(project, it.swatchId));
+}
+// A see-through brush is drawn solid first, so a line doesn't get darker where it crosses itself.
+function drawWhole(c, it, color) {
+  const alpha = it.brush && m.seeThrough ? m.seeThrough(it.brush) : 1;
+  if (alpha === 1) return drawStroke(c, it, color);
+  const own = makeCanvas(c.canvas.width, c.canvas.height), o = own.getContext("2d");
+  o.setTransform(c.getTransform());
+  drawStroke(o, it, color);
+  c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha *= alpha; c.drawImage(own, 0, 0); c.restore();
 }
 
 // A picture just big enough for the items: { canvas, x, y, detail }.
@@ -192,18 +203,40 @@ function drawLayer(c, project, layer, frame, image) {
 function drawLayers(c, project, layers, frame) {
   for (const layer of layers) drawLayer(c, project, layer, frame);
 }
-function renderFrame(c, project, frame, background) {
+// Paints what is behind every layer. solid is the color to use under a see-through one, if any.
+function paintBackground(c, project, solid) {
+  const { background: b, width: w, height: h } = project;
+  c.save(); c.setTransform(1, 0, 0, 1, 0, 0);
+  if (solid || b.type === "color") { c.fillStyle = b.type === "color" ? b.color : solid; c.fillRect(0, 0, w, h); }
+  if (b.type === "image") {
+    const p = picture(b.data);
+    if (p.ready) { const k = Math.max(w / p.img.naturalWidth, h / p.img.naturalHeight), pw = p.img.naturalWidth * k, ph = p.img.naturalHeight * k; c.drawImage(p.img, (w - pw) / 2, (h - ph) / 2, pw, ph); }
+  }
+  c.restore();
+}
+// Without solid the frame has no background at all, and empty places stay see-through.
+function renderFrame(c, project, frame, solid) {
   c.setTransform(1, 0, 0, 1, 0, 0);
   c.clearRect(0, 0, project.width, project.height);
-  if (background) { c.fillStyle = background; c.fillRect(0, 0, project.width, project.height); }
+  if (solid) paintBackground(c, project, solid);
   drawLayers(c, project, project.layers, frame);
 }
 
-// Earlier drawings in red, later ones in blue, fainter the further away they are.
-function drawOnion(c, project, layer, frame, before, after) {
+// Solid shapes of these layers in one color, to check that a pose reads clearly.
+function drawShadow(c, project, layers, frame, color) {
+  const t = makeCanvas(project.width, project.height), s = t.getContext("2d");
+  drawLayers(s, project, layers, frame);
+  s.setTransform(1, 0, 0, 1, 0, 0); s.globalCompositeOperation = "source-in"; s.fillStyle = color; s.fillRect(0, 0, project.width, project.height);
+  c.save(); c.setTransform(1, 0, 0, 1, 0, 0);
+  for (let i = 0; i < 3; i++) c.drawImage(t, 0, 0); // So soft edges and faint paint count as solid too.
+  c.restore();
+}
+
+// Earlier drawings in one color, later ones in another, fainter the further away they are.
+function drawOnion(c, project, layer, frame, before, after, { past = "#e0413a", next: ahead = "#2f74e0", opacity = 0.35 } = {}) {
   if (!layer.visible) return;
   const { previous, next } = m.onionDrawings(layer, frame, before, after), matrix = m.viewMatrix(project, layer, frame);
-  for (const [ids, color] of [[previous, "#e0413a"], [next, "#2f74e0"]]) {
+  for (const [ids, color] of [[previous, past], [next, ahead]]) {
     for (let i = ids.length - 1; i >= 0; i--) {
       const image = drawingImage(project, ids[i], detailFor(matrix));
       if (!image) continue;
@@ -213,13 +246,13 @@ function drawOnion(c, project, layer, frame, before, after) {
       t.globalCompositeOperation = "source-atop";
       t.fillStyle = color;
       t.fillRect(0, 0, project.width, project.height);
-      c.globalAlpha = 0.35 / (i + 1);
+      c.globalAlpha = Math.min(1, opacity / (1 + i * 0.75));
       c.drawImage(t.canvas, 0, 0);
     }
   }
   c.globalAlpha = 1;
 }
 
-Object.assign(m, { makeCanvas, drawStroke, itemsImage, drawingImage, drawItems, place, drawLayer, drawLayers, renderFrame, drawOnion, loadPictures,
+Object.assign(m, { paintBackground, drawShadow, makeCanvas, drawStroke, itemsImage, drawingImage, drawItems, place, drawLayer, drawLayers, renderFrame, drawOnion, loadPictures,
   whenPictureLoads(fn) { onPicture = fn; } });
 })();

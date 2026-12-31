@@ -11,13 +11,20 @@ let tool = "brush", playing = false, busy = false;
 let gesture = null; // The line, erase or drag in progress.
 let selected = []; // Positions of the selected items in the current drawing.
 let clipboard = [];
-let brush = "ink", sideTab = "colors", drawer = null, loop = true;
+let brush = "ink", tip = null, sideTab = "colors", drawer = null, loop = true;
 let sound = { data: null, buffer: null, wave: null, fps: 0 };
-const view = { zoom: 1, x: 0, y: 0 };
+const view = { zoom: 1, x: 0, y: 0, flip: false };
+let chosen = []; // Where the drawings picked in the timeline start, for changing several at once.
+let shadow = false, watching = false, speed = 1; // Shadow Puppet Mode, Preview Mode and its speed.
+let beforeWatch = null; // The zoom and position to go back to.
+const hooks = []; // Run after every refresh. The other files use these to stay up to date.
 // ---------- settings ----------
 // Kept in this browser only. Changing a setting never changes a drawing.
-const SETTING_DEFAULTS = { autosave: true, showStrip: true, stripWidth: 90, brushSize: 6, gap: 6, smooth: 40, animateDefault: false, onionDefault: true, undoSteps: 200, askIpad: true, tokenWarnings: true };
-const SETTING_LIMITS = { brushSize: [1, 80], gap: [0, 30], smooth: [0, 90], undoSteps: [10, 500], stripWidth: [40, 200] };
+const SETTING_DEFAULTS = { autosave: true, showStrip: true, stripWidth: 90, brushSize: 6, gap: 6, smooth: 40, animateDefault: false, onionDefault: true, undoSteps: 200, askIpad: true,
+  workspace: "professional", showHome: true, theme: "original", themeOnion: false, sounds: "off",
+  onionBefore: 1, onionAfter: 1, onionOpacity: 35, onionPast: "#e0413a", onionNext: "#2f74e0",
+};
+const SETTING_LIMITS = { brushSize: [1, 80], gap: [0, 30], smooth: [0, 90], undoSteps: [10, 500], stripWidth: [40, 200], onionBefore: [0, 10], onionAfter: [0, 10], onionOpacity: [10, 100] };
 function loadSettings() {
   try { return { ...SETTING_DEFAULTS, ...JSON.parse(localStorage.getItem("bonewire-settings") || "{}") }; }
   catch { return { ...SETTING_DEFAULTS }; }
@@ -31,13 +38,14 @@ const itemsHere = () => (drawingId() ? project.drawings[drawingId()].items : [])
 
 const timeline = m.createTimeline({
   scroll: $("gridScroll"), space: $("gridSpace"), canvas: $("grid"), layerList: $("layerList"),
-  get: () => ({ project, frame, layerId, camera: cameraPicked, wave: sound.wave }),
-  onSelect(f, id) {
+  get: () => ({ project, frame, layerId, camera: cameraPicked, wave: sound.wave, chosen, marks: [project.bookmarks, project.notes] }),
+  onSelect(f, id, e) {
     if (!ready()) return;
     if (playing) stop();
-    const scrubbed = f !== frame;
+    const scrubbed = f !== frame, from = frame;
     frame = f;
-    if (id) pick(id);
+    if (id && !(e && (e.shiftKey || e.ctrlKey) && id === layerId)) { pick(id); chosen = []; }
+    else if (id) choose(from, f, e);
     selected = [];
     refresh();
     if (scrubbed && sound.buffer) m.playSound(sound.buffer, f / project.fps, Math.max(0.08, 1 / project.fps));
@@ -48,6 +56,13 @@ const timeline = m.createTimeline({
   },
   onMoveKeys(id, from, to) { commit(m.moveKeys(project, id, from, to), { frame: to }); },
 });
+// Shift picks every drawing from the last one to here. Ctrl adds or removes one.
+function choose(from, to, e) {
+  const l = layer(), start = (f) => { const x = l.exposures[m.exposureIndexAt(l, f)]; return x && x.drawingId ? x.start : null; };
+  if (e.ctrlKey) { const s = start(to), all = new Set(chosen.length ? chosen : [start(from)]); if (all.has(s) && all.size > 1) all.delete(s); else all.add(s); chosen = [...all].filter((x) => x !== null); }
+  else { const lo = Math.min(from, to, ...chosen), hi = Math.max(from, to); chosen = l.exposures.filter((x) => x.drawingId && x.start <= hi && (x.start >= lo || x.start === start(lo))).map((x) => x.start); }
+}
+const chosenHere = () => { const l = layer(), all = chosen.filter((s) => l.exposures.some((e) => e.start === s && e.drawingId)); if (all.length) return all; const x = l.exposures[m.exposureIndexAt(l, frame)]; return x && x.drawingId ? [x.start] : []; };
 function pick(id) {
   cameraPicked = id === "camera";
   if (cameraPicked) { setTool("move"); sideTab = "motion"; } // So dragging the picture moves the camera.
@@ -58,13 +73,14 @@ function pick(id) {
 // Every change goes through commit(), so everything can be undone and is autosaved.
 function commit(next, state = {}) {
   if (next === project) return;
+  next = m.keepMarks(next);
   const before = { project, frame, layerId };
   const after = { project: next, frame, layerId, ...state };
   history.run({ do: () => show(after), undo: () => show(before) });
 }
 function show(state) {
   ({ project, frame, layerId } = state);
-  selected = [];
+  selected = []; chosen = [];
   fixSelection();
   refresh();
   scheduleAutosave();
@@ -98,15 +114,22 @@ function preview() {
 }
 
 // ---------- showing the project ----------
-const onionOn = () => $("onion").checked && !playing;
+const onionOn = () => $("onion").checked && !playing && !watching;
 // Paints the layers behind the current one, then the onion skin on top of them.
 function drawBehind(c) {
+  m.paintBackground(c, project);
   m.drawLayers(c, project, project.layers.slice(0, project.layers.indexOf(layer())), frame);
-  if (onionOn()) m.drawOnion(c, project, layer(), frame, Number($("onionBefore").value), Number($("onionAfter").value));
+  if (onionOn()) m.drawOnion(c, project, layer(), frame, settings.onionBefore, settings.onionAfter, { past: m.onionColors()[0], next: m.onionColors()[1], opacity: settings.onionOpacity / 100 });
+}
+// The current layer with everything attached to it, directly or through others.
+function family() {
+  const root = (l) => { let r = l; while (r.parent && m.getLayer(project, r.parent)) r = m.getLayer(project, r.parent); return r.id; }, mine = root(layer());
+  return project.layers.filter((l) => root(l) === mine);
 }
 function drawStage() {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, project.width, project.height);
+  if (shadow && !watching) { ctx.fillStyle = "#f4efe4"; ctx.fillRect(0, 0, project.width, project.height); m.drawShadow(ctx, project, family(), frame, "#111111"); return drawOverlay(); }
   drawBehind(ctx);
   m.drawLayers(ctx, project, project.layers.slice(project.layers.indexOf(layer())), frame);
   drawOverlay();
@@ -166,15 +189,15 @@ function refresh() {
   }
   $("blend").value = l.blend;
   $("masked").checked = l.masked;
-  const size = `${project.width}x${project.height}`;
-  if (![...$("sceneSize").options].some((o) => o.value === size)) $("sceneSize").add(new Option(`${project.width} × ${project.height}`, size));
-  $("sceneSize").value = size;
+  stage.classList.toggle("clear", project.background.type === "none");
+  chosen = chosen.filter((s) => l.exposures.some((e) => e.start === s && e.drawingId));
   m.setIcon($("play"), playing ? "pause" : "play");
   showStatus();
   timeline.reveal();
   timeline.draw();
   drawStrip();
   ipad.changed();
+  for (const fn of hooks) fn();
 }
 function showSelectionButtons() {
   for (const id of ["copy", "flipX", "flipY", "recolor", "deleteSelection"]) $(id).disabled = !selected.length;
@@ -201,7 +224,7 @@ function rowButton(icon, title, off, onClick) {
   return b;
 }
 function showLayers() {
-  const rows = [layerRow("camera", "Camera", cameraPicked, "#fff", () => pick("camera"))];
+  const rows = [layerRow("camera", "Camera", cameraPicked, "var(--text)", () => pick("camera"))];
   for (const l of project.layers.slice().reverse()) {
     const parent = l.parent && m.getLayer(project, l.parent);
     const row = layerRow("layer", l.name, !cameraPicked && l.id === layerId, m.tintOf(project, l), () => pick(l.id), parent ? "→ " + parent.name : l.masked ? "(inside)" : "");
@@ -324,26 +347,36 @@ for (const b of $("sideTabs").children) b.addEventListener("click", () => { side
 for (const b of $("drawerTabs").children) b.addEventListener("click", () => { drawer = drawer === b.dataset.tab ? null : b.dataset.tab; showTabs(); });
 
 // ---------- brushes ----------
-const PRESETS = [["Fine", "ink", 3], ["Ink", "ink", 6], ["Bold", "ink", 18], ["Pencil", "pencil", 8], ["Chalk", "pencil", 26]];
-function sampleLine(canvas, kind, size, color) {
+const PRESETS = [["Fine", "ink", 3], ["Ink", "ink", 6], ["Bold", "ink", 18], ["Pencil", "pencil", 8], ["Chalk", "pencil", 26], ["Glitter", "glitter", 14], ["Crayon", "crayon", 16], ["Spray", "spray", 30], ["Marker", "marker", 24]];
+let presets = [];
+// How a brush is saved with each line it draws.
+const brushParts = (kind, own) => (kind === "ink" ? {} : { brush: kind, seed: Math.floor(Math.random() * 1e6), ...(kind === "custom" && { tip: own }) });
+function sampleLine(canvas, kind, size, color, own) {
   const c = canvas.getContext("2d"), w = canvas.width, h = canvas.height;
   const points = Array.from({ length: 41 }, (_, i) => ({ x: w * (0.08 + 0.84 * (i / 40)), y: h * (0.5 - 0.24 * Math.sin((i / 40) * Math.PI * 2)), pressure: Math.sin((i / 40) * Math.PI) }));
   c.clearRect(0, 0, w, h);
-  m.drawStroke(c, { brush: kind, seed: 1, size, points }, color);
+  c.globalAlpha = m.seeThrough(kind);
+  m.drawStroke(c, { ...brushParts(kind, own), seed: 1, size, points }, color);
+  c.globalAlpha = 1;
 }
-$("presets").replaceChildren(...PRESETS.map(([name, kind, size]) => {
+function useBrush(kind, size, own = null) { brush = kind; tip = own; $("size").value = size; $("size").dispatchEvent(new Event("input")); }
+function showPresets() {
+  presets = [...PRESETS, ...m.ownBrushes().map((b) => [b.name, "custom", b.size, b.tip])];
+  $("presets").replaceChildren(...presets.map(([name, kind, size, own]) => {
   const b = document.createElement("button"), small = m.makeCanvas(76, 40);
-  sampleLine(small, kind, Math.min(22, size * 1.6), "#1b1b1b");
+  sampleLine(small, kind, Math.min(22, size * 1.6), kind === "glitter" ? "#c2387a" : "#1b1b1b", own);
   b.append(small, name);
-  b.addEventListener("click", () => { brush = kind; $("size").value = size; $("size").dispatchEvent(new Event("input")); });
+  b.title = name;
+  b.addEventListener("click", () => useBrush(kind, size, own));
   return b;
-}));
+  }));
+}
 function drawBrushPreview() {
   const size = Number($("size").value);
-  sampleLine($("brushPreview"), brush, size * 2, m.colorOf(project, swatchId));
-  [...$("presets").children].forEach((b, i) => b.classList.toggle("active", PRESETS[i][1] === brush && PRESETS[i][2] === size));
+  sampleLine($("brushPreview"), brush, size * 2, m.colorOf(project, swatchId), tip);
+  [...$("presets").children].forEach((b, i) => b.classList.toggle("active", presets[i][1] === brush && (brush === "custom" ? presets[i][3] === tip : presets[i][2] === size)));
 }
-const TOOL_NAMES = { select: "Select", move: "Rig", brush: "Brush", eraser: "Eraser", fill: "Paint bucket", line: "Line", rect: "Box", ellipse: "Circle", hand: "Hand" };
+const TOOL_NAMES = { select: "Select", move: "Rig", brush: "Brush", eraser: "Eraser", fill: "Paint bucket", line: "Line", rect: "Box", ellipse: "Circle", hand: "Hand", pick: "Pick a color" };
 
 function canMove() {
   if (!ready()) return false;
@@ -462,6 +495,7 @@ function placeStage() {
   shownScale = fit * view.zoom;
   left = (w - project.width * shownScale) / 2 + view.x;
   top = (h - project.height * shownScale) / 2 + view.y;
+  stage.style.transform = view.flip ? "scaleX(-1)" : "";
   Object.assign(stage.style, { left: left + "px", top: top + "px", width: project.width * shownScale + "px", height: project.height * shownScale + "px" });
   overlay.width = w * ratio; overlay.height = h * ratio;
   overlay.style.width = w + "px"; overlay.style.height = h + "px";
@@ -491,9 +525,10 @@ $("zoomFit").addEventListener("click", resetView);
 const layerMatrix = () => m.viewMatrix(project, layer(), frame);
 function toStage(e) {
   const r = wrap.getBoundingClientRect();
-  return { x: (e.clientX - r.left - left) / shownScale, y: (e.clientY - r.top - top) / shownScale, pressure: e.pointerType === "pen" ? e.pressure : 1 };
+  return { ...toStage0({ x: e.clientX - r.left, y: e.clientY - r.top }), pressure: e.pointerType === "pen" ? e.pressure : 1 };
 }
-const toScreen = (p) => ({ x: p.x * shownScale + left, y: p.y * shownScale + top });
+const mirrored = (x) => (view.flip ? project.width - x : x); // The view can be flipped to check a drawing.
+const toScreen = (p) => ({ x: mirrored(p.x) * shownScale + left, y: p.y * shownScale + top });
 const layerToScreen = (p, matrix = layerMatrix()) => toScreen(m.apply(matrix, p));
 
 // ---------- handles drawn over the picture ----------
@@ -546,7 +581,7 @@ function drawOverlay() {
 
 // ---------- mouse and pen ----------
 wrap.addEventListener("pointerdown", (e) => {
-  if (e.target.closest("#viewTools")) return;
+  if (e.target.closest("#viewTools, #nudge")) return;
   if (!ready()) return;
   if (e.button === 1 || (e.button === 0 && tool === "hand")) { e.preventDefault(); return begin(e, startPan(e)); }
   if (e.button !== 0) return;
@@ -558,6 +593,7 @@ wrap.addEventListener("pointerdown", (e) => {
   if (tool === "move") return begin(e, startRig(p));
   if (cameraPicked) { cameraPicked = false; refresh(); }
   const q = m.apply(m.invert(layerMatrix()), p);
+  if (tool === "pick") return pickColor(p);
   if (tool === "fill") return fillAt(q);
   if (tool === "select") return begin(e, startSelect(q, e));
   if (tool === "eraser") return begin(e, inLayer(startErase(q)));
@@ -616,17 +652,24 @@ function liveLayers() {
 const round = (stroke) => { for (const p of stroke.points) for (const k of ["x", "y", "pressure"]) p[k] = Math.round(p[k] * 100) / 100; };
 const newStroke = (points) => ({
   type: "stroke", swatchId, size: Number($("size").value), points,
-  ...(brush === "pencil" && { brush: "pencil", seed: Math.floor(Math.random() * 1e6) }),
+  ...brushParts(brush, tip),
 });
 
 function startStroke(first) {
   const stroke = newStroke([first]), color = m.colorOf(project, swatchId), follow = 1 - Number($("smooth").value) / 100;
   const compose = liveLayers(), ink = m.makeCanvas(project.width, project.height), l = ink.getContext("2d");
   l.setTransform(...layerMatrix());
-  const draw = () => compose(undefined, (c) => c.drawImage(ink, 0, 0));
+  const draw = () => compose(undefined, (c) => { c.globalAlpha *= m.seeThrough(brush); c.drawImage(ink, 0, 0); });
   m.drawStroke(l, stroke, color);
   draw();
   let last = first;
+  // A spray can keeps adding paint while it stays in one place.
+  const still = brush === "spray" ? setInterval(() => {
+    if (stroke.points.length > 6000) return;
+    stroke.points.push({ ...stroke.points[stroke.points.length - 1] });
+    m.drawStroke(l, stroke, color, stroke.points.length - 1);
+    draw();
+  }, 40) : 0;
   const add = (p) => {
     const end = stroke.points[stroke.points.length - 1];
     if (Math.hypot(p.x - end.x, p.y - end.y) < 0.4) return;
@@ -643,14 +686,28 @@ function startStroke(first) {
       draw();
     },
     end(cancelled) {
+      clearInterval(still);
       if (cancelled) return refresh();
       const end = stroke.points[stroke.points.length - 1];
       add({ ...last, pressure: last.pressure || end.pressure }); // Finish where the pen lifted.
       round(stroke);
       commit(m.addItem(project, layerId, frame, stroke));
+      nudge();
     },
   };
 }
+// Says so when a color isn't one of this character's, and offers the closest one that is.
+function nudge() {
+  const l = layer(), close = m.offModel(project, l, swatchId);
+  $("nudge").hidden = !close;
+  if (!close) return;
+  const used = project.palette.find((s) => s.id === swatchId), id = drawingId(), items = itemsHere(), last = items.length - 1, wrong = swatchId;
+  $("nudgeText").textContent = `${used.name} isn't one of the colors for "${l.name}".`;
+  $("nudgeUse").textContent = "Use " + close.name;
+  $("nudgeUse").onclick = () => { $("nudge").hidden = true; if (ready() && project.drawings[id] && project.drawings[id].items[last] === items[last]) { swatchId = close.id; commit(m.setItems(project, id, project.drawings[id].items.map((it, i) => (i === last ? { ...it, swatchId: close.id } : it)))); } };
+  $("nudgeAllow").onclick = () => { $("nudge").hidden = true; const now = m.getLayer(project, l.id); if (ready() && now && now.colors) commit(m.updateLayer(project, l.id, { colors: [...now.colors, wrong] })); };
+}
+$("nudgeClose").addEventListener("click", () => { $("nudge").hidden = true; });
 
 function shapePoints(kind, a, b, straight) {
   let dx = b.x - a.x, dy = b.y - a.y;
@@ -719,6 +776,17 @@ function startErase(first, size = Number($("size").value)) {
   };
 }
 
+// Takes the color under the pointer. A color the palette doesn't have yet is added to it.
+function pickColor(p) {
+  const x = Math.floor(p.x), y = Math.floor(p.y), c = m.makeCanvas(project.width, project.height).getContext("2d");
+  if (x < 0 || y < 0 || x >= project.width || y >= project.height) return;
+  m.renderFrame(c, project, frame, "#ffffff");
+  const hex = "#" + [...c.getImageData(x, y, 1, 1).data.slice(0, 3)].map((v) => v.toString(16).padStart(2, "0")).join("");
+  const near = project.palette.find((s) => m.colorDistance(s.color, hex) < 6);
+  if (near) { swatchId = near.id; refresh(); warn("Picked " + near.name); }
+  else { const r = m.addSwatch(project, "Picked color", hex); swatchId = r.swatchId; commit(r.project); warn("Added the color to your palette"); }
+  setTool("brush");
+}
 function fillAt(p, swatch = swatchId) {
   const id = drawingId(), items = itemsHere();
   const line = items.findLastIndex((it) => it.type === "stroke" && m.touches(it, p, 0));
@@ -737,6 +805,7 @@ function fillAt(p, swatch = swatchId) {
   const runs = m.fillRuns(c.getImageData(0, 0, w, h).data, w, h, p.x - x0, p.y - y0, Number($("gap").value));
   if (!runs || !runs.length) return;
   commit(m.addItem(project, layerId, frame, { type: "fill", swatchId: swatch, runs: runs.map((v, i) => v + (i % 3 === 0 ? y0 : x0)) }));
+  if (swatch === swatchId) nudge();
 }
 
 // ---------- selecting parts of a drawing ----------
@@ -876,7 +945,7 @@ function startRig(p) {
   }
   return { move: (points, e) => move(last(points), e), end: (cancelled) => change.finish(cancelled) };
 }
-const toStage0 = (screen) => ({ x: (screen.x - left) / shownScale, y: (screen.y - top) / shownScale });
+const toStage0 = (screen) => ({ x: mirrored((screen.x - left) / shownScale), y: (screen.y - top) / shownScale });
 function startCamera(p) {
   const change = preview(), read = (n) => m.readValue(change.original.camera, n, frame); // Always from where the drag began.
   const still = m.cameraMatrix(project, { z: 0 }, frame), back = m.invert([still[0], still[1], still[2], still[3], 0, 0]);
@@ -913,7 +982,7 @@ $("volume").addEventListener("input", (e) => m.setVolume(Number(e.target.value) 
 $("projectName").addEventListener("change", (e) => { if (ready()) commit({ ...project, name: e.target.value.trim() || "Untitled animation" }); });
 $("narrower").addEventListener("click", () => timeline.zoom(0.75));
 $("wider").addEventListener("click", () => timeline.zoom(1.34));
-for (const id of ["onion", "onionBefore", "onionAfter"]) $(id).addEventListener("input", () => { if (ready()) drawStage(); });
+$("onion").addEventListener("input", () => { if (ready()) drawStage(); });
 
 $("swatchColor").addEventListener("change", (e) => { if (ready()) commit(m.updateSwatch(project, swatchId, { color: e.target.value })); });
 $("swatchName").addEventListener("change", (e) => { if (ready()) commit(m.updateSwatch(project, swatchId, { name: e.target.value.trim() || "Color" })); });
@@ -960,13 +1029,6 @@ emitterBox("pAngle", (v) => ({ angle: (v * Math.PI) / 180 }));
 emitterBox("pGravity", (v) => ({ gravity: v }));
 $("blend").addEventListener("change", (e) => setLayer({ blend: e.target.value }));
 $("masked").addEventListener("change", (e) => setLayer({ masked: e.target.checked }));
-
-const SIZES = [[960, 540, "Small"], [1280, 720, "HD"], [1920, 1080, "Full HD"], [1080, 1080, "Square"], [1080, 1920, "Phone"]];
-for (const [w, h, name] of SIZES) $("sceneSize").add(new Option(`${name} (${w} × ${h})`, `${w}x${h}`));
-$("sceneSize").addEventListener("change", (e) => {
-  const [width, height] = e.target.value.split("x").map(Number);
-  if (ready()) { commit({ ...project, width, height }); resetView(); }
-});
 
 // ---------- pictures and sound ----------
 const readFile = (file) => new Promise((resolve, reject) => {
@@ -1039,6 +1101,8 @@ const actions = {
   deleteDrawing: () => edit(() => commit(m.deleteDrawing(project, layerId, frame))),
   holdMore: () => edit(() => commit(m.changeHold(project, layerId, frame, 1))),
   holdLess: () => edit(() => commit(m.changeHold(project, layerId, frame, -1))),
+  setHold: () => setHold(Number($("holdCount").value)),
+  undo, redo,
   prev: () => goTo(frame - 1),
   next: () => goTo(frame + 1),
   play: () => (playing ? stop() : play()),
@@ -1049,13 +1113,28 @@ const actions = {
     $("loop").ariaPressed = String(loop);
   },
 };
+function setHold(count) {
+  edit(() => {
+    const starts = chosenHere();
+    if (!starts.length) return warn("Go to a drawing first, or pick several in the timeline with Shift");
+    if (!(count >= 1)) return warn("Type how many frames, such as 8");
+    const next = m.setHold(project, layerId, starts, count);
+    if (next === project) return warn(starts.length > 1 ? "Those drawings already hold that long" : "This drawing already holds that long, or the scene would be too long");
+    const at = m.exposureIndexAt(layer(), frame), many = starts.length;
+    commit(next);
+    frame = layer().exposures[Math.max(0, Math.min(at, layer().exposures.length - 1))].start; // Stay on the same drawing.
+    chosen = many > 1 ? layer().exposures.filter((e) => e.drawingId).map((e) => e.start).filter((s, k, all) => { const i = layer().exposures.findIndex((e) => e.start === s); return m.exposureEnd(project, layer(), i) - s === Math.round(count) && all.length; }) : [];
+    refresh();
+    warn(`Held for ${Math.round(count)} frames${many > 1 ? ", " + many + " drawings" : ""}`);
+  });
+}
 function copyAfterHold(l, i) {
   const end = m.exposureEnd(project, l, i);
   const longer = m.changeHold(project, layerId, frame, 1); // Makes room for the copy.
   const r = m.newDrawing(longer, layerId, end, { copy: true });
   commit(r.project, { frame: r.frame });
 }
-for (const [id, fn] of Object.entries(actions)) $(id).addEventListener("click", fn);
+for (const [id, fn] of Object.entries(actions)) $(id).addEventListener("click", () => fn());
 
 function goTo(f) {
   if (!ready()) return;
@@ -1085,7 +1164,7 @@ async function play() {
   if (sound.buffer) await m.startAudio().catch(() => {});
   if (!playing) return;
   // Worked out from the clock, so speed is the same on every screen. With sound, the picture follows the sound.
-  const heard = sound.buffer, clock = heard ? m.soundClock : () => performance.now() / 1000;
+  const heard = speed === 1 ? sound.buffer : null, clock = heard ? m.soundClock : () => (performance.now() / 1000) * speed; // Slowed down, it plays without sound.
   const length = project.frameCount / project.fps;
   let begin = clock() - frame / project.fps, shown = -1;
   if (heard) m.playSound(heard, frame / project.fps, length - frame / project.fps);
@@ -1099,7 +1178,7 @@ async function play() {
       if (heard) m.playSound(heard, t, length - t);
     }
     frame = m.frameAtTime(t, project.fps, project.frameCount);
-    if (frame !== shown) { shown = frame; drawStage(); showStatus(); timeline.reveal(); timeline.draw(); }
+    if (frame !== shown) { shown = frame; drawStage(); showStatus(); m.showWatch(); if (!watching) { timeline.reveal(); timeline.draw(); } }
     playTimer = requestAnimationFrame(tick);
   };
   playTimer = requestAnimationFrame(tick);
@@ -1125,8 +1204,10 @@ window.addEventListener("keydown", (e) => {
     if (Object.hasOwn(combos, key) && (!typing || key === "s")) { e.preventDefault(); combos[key](); }
     return;
   }
+  if (key === "enter" && e.target.form) return; // The form adds the note.
   if (typing && (key === "enter" || key === "escape")) return e.target.blur(); // Saves the box and gives the keys back.
   if (typing || e.altKey) return;
+  if (watching) return m.watchKey(key, e);
   if (key.startsWith("arrow")) {
     if (e.target.matches('input[type="range"]')) return;
     e.preventDefault();
@@ -1136,6 +1217,7 @@ window.addEventListener("keydown", (e) => {
     return;
   }
   const keys = {
+    "[": () => m.jumpMark(-1), "]": () => m.jumpMark(1), i: () => setTool("pick"), x: () => setView("flip"), k: () => setView("shadow"), f: () => m.watch(), t: () => m.toggleSheet(),
     v: () => setTool("select"), m: () => setTool("move"), b: () => setTool("brush"), e: () => setTool("eraser"), g: () => setTool("fill"),
     l: () => setTool("line"), r: () => setTool("rect"), c: () => setTool("ellipse"), h: () => setTool("hand"),
     " ": actions.play, ",": actions.prev, ".": actions.next, n: actions.newDrawing, d: actions.duplicate,
@@ -1148,6 +1230,16 @@ window.addEventListener("keydown", (e) => {
 });
 // Buttons give the keyboard back after a mouse click, so Space always plays.
 document.addEventListener("click", (e) => { if (e.detail && e.target.closest("button")) document.activeElement.blur(); });
+
+function setView(what) {
+  if (!ready()) return;
+  if (what === "flip") { view.flip = !view.flip; placeStage(); }
+  else { shadow = !shadow; drawStage(); }
+  $("flipView").classList.toggle("on", view.flip); $("shadowView").classList.toggle("on", shadow);
+  $("flipView").ariaPressed = view.flip; $("shadowView").ariaPressed = shadow;
+}
+$("flipView").addEventListener("click", () => setView("flip"));
+$("shadowView").addEventListener("click", () => setView("shadow"));
 
 // ---------- saving ----------
 function download(name, blob) {
@@ -1163,7 +1255,9 @@ function saveProject() {
 function replaceProject(next) {
   if (playing) stop();
   history.clear();
-  cameraPicked = false;
+  cameraPicked = false; chosen = []; shadow = false; $("nudge").hidden = true;
+  lastVersion = Date.now();
+  resetView();
   show({ project: next, frame: 0, layerId: next.layers[next.layers.length - 1].id });
 }
 $("save").addEventListener("click", saveProject);
@@ -1174,39 +1268,29 @@ $("openFile").addEventListener("change", async (e) => {
   if (!file) return;
   try {
     const next = m.deserialize(await file.text());
-    if (hasArt() && !confirm("Open this file? Anything you haven't saved in the current project will be lost.")) return;
-    replaceProject(next);
+    await keepCurrent();
+    replaceProject({ ...next, id: m.newId() }); // Its own place in the library, next to any earlier copy.
   } catch (err) { alert("Could not open this file. " + err.message); }
 });
 const hasArt = () => Object.keys(project.drawings).length > 0 || project.audio !== null;
-$("newProject").addEventListener("click", () => {
-  if (ready() && (!hasArt() || confirm("Start a new project? Anything you haven't saved will be lost."))) replaceProject(m.createProject());
-});
+// Makes sure the open animation is in the library before another one takes its place.
+async function keepCurrent() {
+  if (!loaded || !hasArt()) return;
+  await autosave();
+}
+$("newProject").addEventListener("click", () => { if (ready()) { if (playing) stop(); m.newAnimation(); } });
 
-// Autosave lives in IndexedDB, the browser's own database.
-function database() {
-  return new Promise((resolve, reject) => {
-    const r = indexedDB.open("bonewire", 1);
-    r.onupgradeneeded = () => r.result.createObjectStore("autosave");
-    r.onsuccess = () => resolve(r.result);
-    r.onerror = () => reject(r.error);
-  });
-}
-async function store(mode, use) {
-  const db = await database();
-  try {
-    return await new Promise((resolve, reject) => {
-      const t = db.transaction("autosave", mode), r = use(t.objectStore("autosave"));
-      t.oncomplete = () => resolve(r.result);
-      t.onerror = t.onabort = () => reject(t.error);
-    });
-  } finally { db.close(); }
-}
-let saveTimer = 0, loaded = false;
+// Autosave keeps every animation in the library, and an older version every few minutes.
+let saveTimer = 0, loaded = false, lastVersion = Date.now();
 function autosave() {
   clearTimeout(saveTimer);
   saveTimer = 0;
-  store("readwrite", (s) => s.put(project, "current")).then(() => { $("saved").textContent = "Autosaved"; }).catch(() => warn("Autosave failed. Use Save to keep your work."));
+  const now = project;
+  try { localStorage.setItem("bonewire-last", now.id); } catch { /* The start screen still lists it. */ }
+  const done = m.library.saveProject(now).then(() => { $("saved").textContent = "Autosaved"; });
+  done.catch(() => warn("Autosave failed. Use Save to keep your work.", 8000));
+  if (hasArt() && Date.now() - lastVersion > 5 * 60000) { lastVersion = Date.now(); m.library.takeSnapshot(now, "Autosaved version", true).catch(() => {}); }
+  return done;
 }
 function scheduleAutosave() {
   if (!loaded) return;
@@ -1227,19 +1311,22 @@ for (const button of document.querySelectorAll("[data-export]")) button.addEvent
   busy = true;
   const progress = (f, total) => { $("status").textContent = `Exporting frame ${f + 1} of ${total}`; };
   try {
-    if (kind === "png") download(`${fileName()} ${String(frame + 1).padStart(4, "0")}.png`, await m.framePng(project, frame));
-    else if (kind === "sequence") download(fileName() + " frames.zip", await m.sequenceZip(project, progress));
+    const clear = $("exportClear").checked;
+    if (kind === "png") download(`${fileName()} ${String(frame + 1).padStart(4, "0")}.png`, await m.framePng(project, frame, clear));
+    else if (kind === "sequence") download(fileName() + " frames.zip", await m.sequenceZip(project, progress, clear));
+    else if (kind === "gif") download(fileName() + ".gif", await m.gifFile(project, 640, progress));
     else {
       const voice = project.audio ? sound.buffer || (await m.decode(project.audio.data)) : null;
       download(fileName() + "." + kind, await m.videoFile(project, kind, voice, progress));
     }
+  m.playEffect("done");
   } catch (err) { alert("Export failed. " + err.message); }
   busy = false;
   refresh();
 });
 
 // Menus close once something in them has been chosen.
-for (const menu of document.querySelectorAll(".menu")) {
+for (const menu of document.querySelectorAll("#app .menu")) {
   menu.addEventListener("click", (e) => { if (e.target.closest("button")) menu.hidePopover(); });
 }
 
@@ -1250,9 +1337,10 @@ const STRIP_MAX = 120;
 const strip = { project: null, width: 0, pictures: [], old: new Set(), timer: 0 };
 const stripScratch = document.createElement("canvas"), stripCtx = stripScratch.getContext("2d");
 function drawStrip() {
-  $("stripWrap").hidden = !settings.showStrip;
-  if (!settings.showStrip) return;
-  const w = settings.stripWidth, h = Math.max(1, Math.round((w * project.height) / project.width)), count = Math.min(project.frameCount, STRIP_MAX);
+  const easy = settings.workspace === "beginner", shows = settings.showStrip || easy; // Beginners work with the pictures.
+  $("stripWrap").hidden = !shows;
+  if (!shows) return;
+  const w = easy ? Math.max(130, settings.stripWidth) : settings.stripWidth, h = Math.max(1, Math.round((w * project.height) / project.width)), count = Math.min(project.frameCount, STRIP_MAX);
   if (strip.pictures.length !== count) {
     strip.pictures = Array.from({ length: count }, (_, f) => strip.pictures[f] || Object.assign(document.createElement("canvas"), { title: `Frame ${f + 1}` }));
     strip.pictures.forEach((c, f) => { c.dataset.frame = f; });
@@ -1309,6 +1397,9 @@ function applySetting(key) {
     $(id).dispatchEvent(new Event("input"));
   }
   if (key === "undoSteps") history.limit = settings.undoSteps;
+  if (key.startsWith("onion") && key !== "onionDefault") { drawStage(); m.showOnion(); }
+  if (key === "theme" || key === "themeOnion" || key === "workspace") { m.applyLook(); timeline.draw(); }
+  if (key === "sounds") m.playEffect("add");
 }
 function changeSetting(key, value) {
   const lim = SETTING_LIMITS[key];
@@ -1319,7 +1410,7 @@ function changeSetting(key, value) {
 }
 for (const el of document.querySelectorAll("#settings [data-key]")) {
   el.addEventListener("change", () => {
-    const v = el.type === "checkbox" ? el.checked : Number(el.value);
+    const v = el.type === "checkbox" ? el.checked : el.dataset.text !== undefined ? el.value : Number(el.value);
     if (typeof v === "number" && !Number.isFinite(v)) return showSettings();
     changeSetting(el.dataset.key, v);
   });
@@ -1335,6 +1426,7 @@ $("settingsClose").addEventListener("click", () => $("settings").close());
 $("introAgain").addEventListener("click", () => { $("settings").close(); if (playing) stop(); m.playIntro({ again: true }); });
 $("settingsReset").addEventListener("click", () => {
   for (const k of Object.keys(SETTING_DEFAULTS)) settings[k] = SETTING_DEFAULTS[k];
+  m.applyLook();
   try { localStorage.removeItem("bonewire-settings"); } catch { /* Nothing saved to remove. */ }
   for (const k of Object.keys(SETTING_DEFAULTS)) applySetting(k);
   showSettings();
@@ -1371,7 +1463,7 @@ const IPAD_COMMANDS = {
 };
 // Adds one thing from the iPad. Everything it sends is checked, because it comes from outside.
 function ipadApply(item) {
-  if (!ready() || tokens.waiting()) return null; // Kept, and added when work goes on.
+  if (!ready()) return null;
   const no = (reason) => ({ ok: false, reason }), num = Number.isFinite;
   if (playing) stop();
   if (item.type === "command") {
@@ -1417,32 +1509,52 @@ const ipad = m.createIpad({
 
 // ---------- tokens ----------
 const tokens = m.createTokenScreens({
-  warn: (text) => warn(text, 9000), notify: () => settings.tokenWarnings, idle: () => ready(), saveCopy: () => saveProject(),
+  back: () => m.openSettings("tokens"),
 });
 m.openSettings = (tab) => { showSettings(); tokens.refresh(); $("settingsTabs").querySelector(`[data-stab="${tab}"]`).click(); if (!$("settings").open) $("settings").showModal(); };
 
 // ---------- start ----------
+// What the other files may use. They never reach into the project any other way.
+m.app = {
+  get project() { return project; }, get frame() { return frame; }, get layerId() { return layerId; }, get swatchId() { return swatchId; }, get tool() { return tool; },
+  get playing() { return playing; }, get brush() { return { kind: brush, tip, size: Number($("size").value) }; }, get sound() { return sound; }, get cameraPicked() { return cameraPicked; }, get loop() { return loop; },
+  settings, layer, drawingId, ready, edit, commit, refresh, warn, goTo, pick, setTool, play, stop, actions, history, replaceProject, keepCurrent, autosave, download, fileName, hasArt, changeSetting, sampleLine,
+  useBrush, showPresets, brushParts, drawStage, placeStage, select, readFile, chooseFile, timeline,
+  onRefresh: (fn) => hooks.push(fn),
+  setWatching(on, rate = 1) {
+    if (on) beforeWatch = { ...view }; else if (beforeWatch) Object.assign(view, beforeWatch);
+    if (on) Object.assign(view, { zoom: 1, x: 0, y: 0, flip: false });
+    watching = on; speed = rate; placeStage(); drawStage();
+  },
+  setSpeed(rate) { speed = rate; },
+  showTab(name) { if (["effects", "onionskin", "notes"].includes(name)) drawer = name; else sideTab = name; showTabs(); },
+  closeDrawer() { drawer = null; showTabs(); },
+};
 async function start() {
-  busy = true; // No drawing until the autosave has been checked.
+  busy = true; // No drawing until the saved animations have been checked.
   await m.playIntro();
   await m.unlock();
+  m.applyLook(); showPresets(); m.showOnion();
   refresh();
+  let first = false;
   try {
-    const saved = await store("readonly", (s) => s.get("current"));
-    const old = saved ? null : localStorage.getItem("bonewire-autosave"); // From the first version.
-    if (saved) project = m.checkProject(m.upgrade(saved));
-    else if (old) project = m.deserialize(old);
+    const moved = await m.library.adoptOld().catch(() => null), old = moved ? null : localStorage.getItem("bonewire-autosave"); // From earlier versions.
+    let last = moved;
+    if (!last && old) { last = m.deserialize(old); await m.library.saveProject(last); localStorage.removeItem("bonewire-autosave"); }
+    if (!last) { const id = localStorage.getItem("bonewire-last"); last = id ? await m.library.loadProject(id).catch(() => null) : null; }
+    if (!last) { const all = await m.library.cards(); last = all.length ? await m.library.loadProject(all[0].id).catch(() => null) : null; }
+    if (last) project = last; else first = true;
     layerId = project.layers[project.layers.length - 1].id;
     fixSelection();
-  } catch { warn("The last autosave could not be opened"); }
+  } catch { warn("Your last animation could not be opened. Look in My animations.", 8000); }
   setTool("brush");
   loaded = true;
   busy = false;
   refresh();
-  await tokens.gate();
+  await m.welcome(first);
   ipad.start();
 }
 start();
 // For tests and for looking around in the browser console.
-m.debug = () => ({ project, frame, layerId, selected, view, playing, busy, saving: saveTimer !== 0 });
+m.debug = () => ({ project, frame, layerId, selected, chosen, view, playing, busy, tool, saving: saveTimer !== 0 });
 })();

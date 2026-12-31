@@ -88,7 +88,7 @@ function itemBounds(items) {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   const see = (x, y, r = 0) => { x0 = Math.min(x0, x - r); y0 = Math.min(y0, y - r); x1 = Math.max(x1, x + r); y1 = Math.max(y1, y + r); };
   for (const it of items) {
-    if (it.type === "stroke") for (const p of it.points) see(p.x, p.y, it.size / 2 + 1);
+    if (it.type === "stroke") for (const p of it.points) see(p.x, p.y, it.brush && m.strokeReach ? m.strokeReach(it) : it.size / 2 + 1);
     if (it.type === "fill") for (let i = 0; i < it.runs.length; i += 3) { see(it.runs[i + 1], it.runs[i]); see(it.runs[i + 2] + 1, it.runs[i] + 1); }
     if (it.type === "image") for (const [x, y] of [[0, 0], [it.w, 0], [0, it.h], [it.w, it.h]]) { const p = m.apply(it.matrix, { x, y }); see(p.x, p.y); }
   }

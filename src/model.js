@@ -13,6 +13,7 @@ const LAYER_VALUES = {
   blur: 0, glow: 0, shadow: 0, brightness: 1, saturation: 1, hue: 0,
 };
 const CAMERA_VALUES = { x: 0, y: 0, rotation: 0, zoom: 1 };
+const PICTURE = /^data:image\/(png|jpeg|webp|gif);base64,/;
 const BLENDS = ["source-over", "multiply", "screen", "lighter", "overlay"];
 const EASES = {
   smooth: [0.42, 0, 0.58, 1], steady: [0, 0, 1, 1], slowStart: [0.6, 0, 1, 1], slowEnd: [0, 0, 0.4, 1], overshoot: [0.34, 1.56, 0.64, 1],
@@ -24,11 +25,16 @@ function newId() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
 }
 
-function createProject({ width = 960, height = 540, fps = 12, frameCount = 1 } = {}) {
+const WHITE = { type: "color", color: "#ffffff" };
+const MAX_FRAMES = 5000;
+function createProject({ width = 960, height = 540, fps = 12, frameCount = 1, name, description = "", background = WHITE, exposure = 1, layers = 1 } = {}) {
   return {
-    version: 3, width, height, fps, frameCount,
+    version: 4, id: newId(), width, height, fps, frameCount, ...(name && { name }), description,
+    background, // Behind everything: { type: "color", color }, { type: "none" } or { type: "image", data }.
+    exposure, // How many frames a new drawing holds.
+    notes: [], bookmarks: [],
     palette: DEFAULT_PALETTE.map(([name, color]) => ({ id: newId(), name, color })),
-    layers: [createLayer("Layer 1")], // First layer is at the back.
+    layers: Array.from({ length: layers }, (_, i) => createLayer("Layer " + (i + 1))), // First layer is at the back.
     camera: { values: { ...CAMERA_VALUES }, keys: {} },
     audio: null,
     drawings: {},
@@ -40,6 +46,7 @@ function createLayer(name) {
     id: newId(), name, visible: true, locked: false, exposures: [],
     parent: null, pivot: null, z: 0, blend: "source-over", masked: false, // A null pivot means the middle.
     values: { ...LAYER_VALUES }, keys: {}, emitter: null,
+    colors: null, // The palette colors that belong to this character, or null for no rule.
   };
 }
 
@@ -305,7 +312,7 @@ function fitFrames(project) {
 }
 
 function setItems(project, drawingId, items) {
-  return { ...project, drawings: { ...project.drawings, [drawingId]: { id: drawingId, items } } };
+  return { ...project, drawings: { ...project.drawings, [drawingId]: { ...project.drawings[drawingId], id: drawingId, items } } };
 }
 
 // Adds a stroke or fill to the drawing on screen. Makes a drawing if the frame is empty.
@@ -324,16 +331,20 @@ function addItem(project, layerId, frame, item) {
 function newDrawing(project, layerId, frame, { copy = false } = {}) {
   const layer = getLayer(project, layerId);
   const source = drawingAt(layer, frame);
-  const startsHere = layer.exposures.some((e) => e.start === frame && e.drawingId);
-  const at = startsHere ? frame + 1 : frame;
+  const startsHere = layer.exposures.some((e) => e.start === frame && e.drawingId), hold = project.exposure || 1;
+  const later = layer.exposures.find((e) => e.start > frame);
+  const at = startsHere ? Math.min(frame + hold, later ? later.start : Infinity) : frame;
   let exposures = layer.exposures.filter((e) => !(e.start === at && !e.drawingId));
   const clash = exposures.findIndex((e) => e.start === at);
-  if (clash !== -1) exposures = shift(exposures, clash, 1);
-  const id = newId();
+  if (clash !== -1) exposures = shift(exposures, clash, hold);
+  const id = newId(), atEnd = !exposures.some((e) => e.start > at);
   exposures = [...exposures, { start: at, drawingId: id }].sort((a, b) => a.start - b.start);
   const items = copy && source ? project.drawings[source].items : [];
   const next = setItems(updateLayer(project, layerId, { exposures }), id, items);
-  return { project: fitFrames(next), frame: at };
+  const fitted = fitFrames(next);
+  // The last drawing of a layer that moved keeps its hold too.
+  const list = layer.exposures, last = list[list.length - 1], kept = clash === -1 ? 0 : last.start + hold + Math.min(hold, project.frameCount - last.start);
+  return { project: { ...fitted, frameCount: Math.max(fitted.frameCount, atEnd ? at + hold : 0, kept) }, frame: at };
 }
 
 function setBlank(project, layerId, frame) {
@@ -357,7 +368,14 @@ function changeHold(project, layerId, frame, amount) {
     return frameCount <= lastStart(project) ? project : { ...project, frameCount };
   }
   const next = updateLayer(project, layerId, { exposures: shift(layer.exposures, i + 1, amount) });
-  return trimAfter(fitFrames(next), project, layerId, amount);
+  return keepLastHold(trimAfter(fitFrames(next), project, layerId, amount), project, layerId);
+}
+// When later drawings move back, the last one keeps up to its normal hold instead of being squeezed.
+function keepLastHold(next, before, layerId) {
+  const a = getLayer(before, layerId).exposures, b = getLayer(next, layerId).exposures, old = a[a.length - 1], last = b[b.length - 1];
+  if (!last || !last.drawingId || !old || last.start <= old.start) return next;
+  const end = last.start + Math.min(before.exposure || 1, before.frameCount - old.start);
+  return end > next.frameCount ? { ...next, frameCount: end } : next;
 }
 
 // When a layer gets shorter, shorten the scene too, unless another layer uses the end.
@@ -401,7 +419,7 @@ function moveExposure(project, layerId, from, to) {
 }
 
 function setFrameCount(project, count) {
-  const wanted = Math.min(5000, Math.max(1, Math.round(count) || 1));
+  const wanted = Math.min(MAX_FRAMES, Math.max(1, Math.round(count) || 1));
   return { ...project, frameCount: Math.max(wanted, lastStart(project) + 1) };
 }
 
@@ -443,8 +461,16 @@ function serialize(project) { return JSON.stringify(project); }
 
 function deserialize(text) { return checkProject(upgrade(JSON.parse(text))); }
 
-// Turns files from the first version of the app into the current format.
+// Turns files from earlier versions of the app into the current format.
 function upgrade(data) {
+  const next = upgradeOld(data);
+  if (!next || next.version !== 3) return next;
+  return {
+    ...next, version: 4, id: next.id || newId(), description: "", background: WHITE, exposure: 1, notes: [], bookmarks: [],
+    layers: Array.isArray(next.layers) ? next.layers.map((l) => ({ colors: null, emitter: null, ...l })) : next.layers,
+  };
+}
+function upgradeOld(data) {
   if (data && data.version === 2 && Array.isArray(data.layers)) {
     const layers = data.layers.map(({ opacity, ...l }) => {
       const base = createLayer("");
@@ -484,11 +510,19 @@ function loopFree(project, layer) {
 function checkProject(p) {
   const need = (ok, what) => { if (!ok) throw new Error("This is not a valid Bonewire project (" + what + ")"); };
   const num = Number.isFinite;
-  need(p && typeof p === "object" && p.version === 3, "unknown version");
+  need(p && typeof p === "object" && p.version === 4, "unknown version");
   need(p.width >= 1 && p.width <= 8192 && p.height >= 1 && p.height <= 8192, "picture size");
   need(p.name === undefined || typeof p.name === "string", "name");
   need(p.fps >= 1 && p.fps <= 120, "frame rate");
-  need(Number.isInteger(p.frameCount) && p.frameCount >= 1 && p.frameCount <= 5000, "frame count");
+  need(Number.isInteger(p.frameCount) && p.frameCount >= 1 && p.frameCount <= MAX_FRAMES, "frame count");
+  need(typeof p.id === "string" && p.id.length < 60 && typeof p.description === "string", "details");
+  const b = p.background;
+  need(b && (b.type === "none" || (b.type === "color" && /^#[0-9a-f]{6}$/i.test(b.color)) || (b.type === "image" && PICTURE.test(b.data))), "background");
+  need(Number.isInteger(p.exposure) && p.exposure >= 1 && p.exposure <= 240, "drawing hold");
+  for (const list of [p.notes, p.bookmarks]) {
+    need(Array.isArray(list), "notes");
+    for (const n of list) need(typeof n.id === "string" && typeof n.text === "string" && Number.isInteger(n.frame) && n.frame >= 0 && n.frame < p.frameCount, "notes");
+  }
   need(Array.isArray(p.palette) && p.palette.length > 0, "palette");
   for (const s of p.palette) need(typeof s.id === "string" && /^#[0-9a-f]{6}$/i.test(s.color), "color");
   need(p.drawings && typeof p.drawings === "object", "drawings");
@@ -498,8 +532,10 @@ function checkProject(p) {
       if (it.type === "stroke") {
         need(num(it.size) && Array.isArray(it.points) && it.points.length > 0, "line");
         for (const q of it.points) need(num(q.x) && num(q.y) && num(q.pressure), "point");
+        need(!it.brush || (typeof it.brush === "string" && num(it.seed)), "brush");
+        need(it.brush !== "custom" || (it.tip && ["softness", "texture", "spacing", "scatter", "pressure"].every((k) => num(it.tip[k])) && (!it.tip.mask || /^[0-9a-f]{256}$/.test(it.tip.mask))), "brush");
       } else if (it.type === "image") {
-        need(/^data:image\/(png|jpeg|webp|gif);base64,/.test(it.data) && it.w > 0 && it.h > 0, "picture");
+        need(PICTURE.test(it.data) && it.w > 0 && it.h > 0, "picture");
         need(Array.isArray(it.matrix) && it.matrix.length === 6 && it.matrix.every(num), "picture");
       } else {
         need(it.type === "fill" && Array.isArray(it.runs) && it.runs.length % 3 === 0 && it.runs.every(num), "fill");
@@ -522,6 +558,7 @@ function checkProject(p) {
     need(typeof l.id === "string" && num(l.z) && BLENDS.includes(l.blend) && Array.isArray(l.exposures), "layer");
     need(!l.emitter || (num(l.emitter.perFrame) && num(l.emitter.life) && num(l.emitter.speed) && num(l.emitter.gravity)), "particles");
     checkTrack(l, LAYER_VALUES);
+    need(l.colors === null || l.colors === undefined || (Array.isArray(l.colors) && l.colors.every((c) => typeof c === "string")), "character colors");
     need(l.tint === undefined || Number.isInteger(l.tint), "layer color");
     need(l.pivot === null || (num(l.pivot.x) && num(l.pivot.y)), "pivot");
     need(l.parent === null || (getLayer(p, l.parent) && loopFree(p, l)), "parent layers");
@@ -542,6 +579,7 @@ Object.assign(m, {
   updateLayer, addLayer, deleteLayer, moveLayer, setItems, addItem, newDrawing, setBlank, changeHold,
   deleteDrawing, moveExposure, setFrameCount, addSwatch, updateSwatch, deleteSwatch,
   setEaseCurve, setEmitter, particlesAt, keepSize, EMITTER,
+  newId, pruneDrawings, keepLastHold, lastStart, MAX_FRAMES,
   History, serialize, deserialize, upgrade, checkProject,
 });
 })();
