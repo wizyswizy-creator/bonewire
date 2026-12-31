@@ -4,22 +4,38 @@ const m = globalThis.Bonewire;
 
 function makeCanvas(w, h) {
   const c = document.createElement("canvas");
-  c.width = w; c.height = h;
+  c.width = Math.max(1, Math.ceil(w)); c.height = Math.max(1, Math.ceil(h));
   return c;
 }
 
+// ---------- drawing items ----------
+const widthAt = (stroke, p) => stroke.size * (0.2 + 0.8 * p.pressure);
+// Pencil: many small dots along the line, placed the same way every time.
+function pencilPiece(c, stroke, i) {
+  const a = stroke.points[Math.max(0, i - 1)], b = stroke.points[i], length = Math.hypot(b.x - a.x, b.y - a.y);
+  const wide = widthAt(stroke, b), count = Math.min(900, Math.ceil((length + 1) * wide * 0.7));
+  const dot = Math.max(0.7, Math.min(1.6, wide / 8));
+  for (let n = 0; n < count; n++) {
+    const seed = stroke.seed + i * 7919 + n * 3, t = m.random(seed), angle = m.random(seed + 1) * Math.PI * 2;
+    const away = m.random(seed + 2) * wide * 0.5;
+    c.fillRect(a.x + (b.x - a.x) * t + Math.cos(angle) * away - dot / 2, a.y + (b.y - a.y) * t + Math.sin(angle) * away - dot / 2, dot, dot);
+  }
+}
 function drawStroke(c, stroke, color, from = 0) {
   const pts = stroke.points;
-  const width = (p) => stroke.size * (0.2 + 0.8 * p.pressure);
   c.strokeStyle = c.fillStyle = color;
+  if (stroke.brush === "pencil") {
+    for (let i = from; i < pts.length; i++) pencilPiece(c, stroke, i);
+    return;
+  }
   c.lineCap = "round";
   if (pts.length === 1) {
     c.beginPath();
-    c.arc(pts[0].x, pts[0].y, width(pts[0]) / 2, 0, Math.PI * 2);
+    c.arc(pts[0].x, pts[0].y, widthAt(stroke, pts[0]) / 2, 0, Math.PI * 2);
     c.fill();
   }
   for (let i = Math.max(1, from); i < pts.length; i++) {
-    c.lineWidth = (width(pts[i - 1]) + width(pts[i])) / 2;
+    c.lineWidth = (widthAt(stroke, pts[i - 1]) + widthAt(stroke, pts[i])) / 2;
     c.beginPath();
     c.moveTo(pts[i - 1].x, pts[i - 1].y);
     c.lineTo(pts[i].x, pts[i].y);
@@ -27,8 +43,35 @@ function drawStroke(c, stroke, color, from = 0) {
   }
 }
 
-// Fills are painted first, so color always stays behind the lines.
+// Imported pictures load once. onPicture runs when one becomes ready.
+const pictures = new Map();
+let onPicture = () => {};
+function picture(data) {
+  if (!pictures.has(data)) {
+    const img = new Image();
+    const entry = { img, ready: false };
+    entry.done = new Promise((resolve) => {
+      img.onload = () => { entry.ready = true; cache.clear(); onPicture(); resolve(); };
+      img.onerror = resolve;
+    });
+    img.src = data;
+    pictures.set(data, entry);
+  }
+  return pictures.get(data);
+}
+function loadPictures(project) {
+  const all = Object.values(project.drawings).flatMap((d) => d.items.filter((it) => it.type === "image"));
+  return Promise.all(all.map((it) => picture(it.data).done));
+}
+
+// Pictures go at the back, then fills, then lines, so color always stays behind the lines.
 function drawItems(c, project, items) {
+  for (const it of items) {
+    if (it.type !== "image") continue;
+    const p = picture(it.data);
+    if (!p.ready) continue;
+    c.save(); c.transform(...it.matrix); c.drawImage(p.img, 0, 0, it.w, it.h); c.restore();
+  }
   for (const it of items) {
     if (it.type !== "fill") continue;
     c.fillStyle = m.colorOf(project, it.swatchId);
@@ -37,62 +80,130 @@ function drawItems(c, project, items) {
   for (const it of items) if (it.type === "stroke") drawStroke(c, it, m.colorOf(project, it.swatchId));
 }
 
+// A picture just big enough for the items: { canvas, x, y, detail }.
+function itemsImage(project, items, detail = 1) {
+  const b = m.itemBounds(items);
+  if (!b) return null;
+  const x = Math.max(-8000, Math.floor(b.x)), y = Math.max(-8000, Math.floor(b.y));
+  const w = Math.min(16000, Math.ceil(b.x + b.w) - x), h = Math.min(16000, Math.ceil(b.y + b.h) - y);
+  while (detail > 1 && w * h * detail * detail > 24e6) detail /= 2;
+  const canvas = makeCanvas(w * detail, h * detail), c = canvas.getContext("2d");
+  c.setTransform(detail, 0, 0, detail, -x * detail, -y * detail);
+  drawItems(c, project, items);
+  return { canvas, x, y, detail };
+}
+
 // Finished pictures of drawings, reused until the drawing or the palette changes.
-const LIMIT = 120;
-let cache = new Map(), cachedPalette = null;
-function drawingImage(project, id) {
-  if (cachedPalette !== project.palette) { cache = new Map(); cachedPalette = project.palette; }
-  const drawing = project.drawings[id];
-  let entry = cache.get(id);
-  if (entry && entry.drawing === drawing && entry.canvas.width === project.width && entry.canvas.height === project.height) {
-    cache.delete(id); // Put back at the end, so the oldest unused picture is first.
-  } else {
-    const canvas = makeCanvas(project.width, project.height);
-    drawItems(canvas.getContext("2d", { willReadFrequently: false }), project, drawing.items);
-    entry = { drawing, canvas };
+const LIMIT_PIXELS = 160e6;
+const cache = new Map();
+let cachedPalette = null, cachedPixels = 0;
+function drawingImage(project, id, detail = 1) {
+  if (cachedPalette !== project.palette) { cache.clear(); cachedPalette = project.palette; }
+  if (!cache.size) cachedPixels = 0;
+  const key = id + "@" + detail, drawing = project.drawings[id];
+  const size = (e) => (e.image ? e.image.canvas.width * e.image.canvas.height : 0);
+  let entry = cache.get(key);
+  if (entry) { cache.delete(key); cachedPixels -= size(entry); }
+  if (!entry || entry.drawing !== drawing) entry = { drawing, image: itemsImage(project, drawing.items, detail) };
+  cache.set(key, entry); // Added at the end, so the picture unused for longest is first.
+  cachedPixels += size(entry);
+  while (cachedPixels > LIMIT_PIXELS && cache.size > 1) {
+    const [old, e] = cache.entries().next().value;
+    cache.delete(old); cachedPixels -= size(e);
   }
-  cache.set(id, entry);
-  if (cache.size > LIMIT) cache.delete(cache.keys().next().value);
-  return entry.canvas;
+  return entry.image;
 }
 
+// ---------- layers ----------
+const scratch = [];
+function scratchCanvas(n, w, h) {
+  if (!scratch[n] || scratch[n].canvas.width !== w || scratch[n].canvas.height !== h) scratch[n] = makeCanvas(w, h).getContext("2d");
+  const c = scratch[n];
+  c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.globalCompositeOperation = "source-over"; c.filter = "none";
+  c.clearRect(0, 0, w, h);
+  return c;
+}
+// When the camera is close, drawings are redrawn with more detail so they stay sharp.
+const detailFor = (matrix) => (m.scaleOf(matrix) > 2 ? 4 : m.scaleOf(matrix) > 1.05 ? 2 : 1);
+
+function place(c, image, matrix) {
+  c.setTransform(...matrix);
+  c.drawImage(image.canvas, image.x, image.y, image.canvas.width / image.detail, image.canvas.height / image.detail);
+}
+function paint(c, project, layer, frame, image, matrix, blend) {
+  const v = (n) => m.readValue(layer, n, frame), k = m.scaleOf(m.cameraMatrix(project, layer, frame));
+  const opacity = Math.min(1, Math.max(0, v("opacity"))), blur = Math.max(0, v("blur")) * k, glow = Math.max(0, v("glow")) * k, shadow = Math.max(0, v("shadow")) * k;
+  const filter = [];
+  if (v("brightness") !== 1) filter.push(`brightness(${Math.max(0, v("brightness"))})`);
+  if (v("saturation") !== 1) filter.push(`saturate(${Math.max(0, v("saturation"))})`);
+  if (v("hue") !== 0) filter.push(`hue-rotate(${v("hue")}deg)`);
+  if (blur > 0) filter.push(`blur(${blur}px)`);
+  c.save();
+  c.globalAlpha = opacity;
+  c.globalCompositeOperation = blend;
+  c.filter = filter.join(" ") || "none";
+  if (shadow > 0) { c.shadowColor = "rgba(0,0,0,0.5)"; c.shadowBlur = shadow; c.shadowOffsetX = c.shadowOffsetY = shadow * 0.7; }
+  place(c, image, matrix);
+  if (glow > 0) {
+    c.shadowColor = "transparent";
+    c.globalCompositeOperation = "lighter";
+    c.filter = [...filter, `blur(${glow}px)`].join(" ");
+    place(c, image, matrix);
+  }
+  c.restore();
+}
+
+// image can replace the layer's picture while the user is changing it.
+function drawLayer(c, project, layer, frame, image) {
+  if (!layer.visible) return;
+  const matrix = m.viewMatrix(project, layer, frame), id = m.drawingAt(layer, frame);
+  if (image === undefined) image = id ? drawingImage(project, id, detailFor(matrix)) : null;
+  if (!image) return;
+  const { width: w, height: h } = project;
+  const below = layer.masked && project.layers.slice(0, project.layers.indexOf(layer)).findLast((l) => !l.masked);
+  if (!below) return paint(c, project, layer, frame, image, matrix, layer.blend);
+  // Masked: keep only what is on top of the layer below.
+  const shape = scratchCanvas(0, w, h), own = scratchCanvas(1, w, h), under = m.drawingAt(below, frame);
+  if (!under) return;
+  const mask = m.viewMatrix(project, below, frame), underImage = drawingImage(project, under, detailFor(mask));
+  if (!underImage) return;
+  place(shape, underImage, mask);
+  paint(own, project, layer, frame, image, matrix, "source-over");
+  own.globalCompositeOperation = "destination-in";
+  own.drawImage(shape.canvas, 0, 0);
+  c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalCompositeOperation = layer.blend; c.drawImage(own.canvas, 0, 0); c.restore();
+}
 function drawLayers(c, project, layers, frame) {
-  for (const layer of layers) {
-    const id = layer.visible && m.drawingAt(layer, frame);
-    if (!id) continue;
-    c.globalAlpha = layer.opacity;
-    c.drawImage(drawingImage(project, id), 0, 0);
-  }
-  c.globalAlpha = 1;
+  for (const layer of layers) drawLayer(c, project, layer, frame);
 }
-
 function renderFrame(c, project, frame, background) {
+  c.setTransform(1, 0, 0, 1, 0, 0);
   c.clearRect(0, 0, project.width, project.height);
   if (background) { c.fillStyle = background; c.fillRect(0, 0, project.width, project.height); }
   drawLayers(c, project, project.layers, frame);
 }
 
 // Earlier drawings in red, later ones in blue, fainter the further away they are.
-let tint = null;
 function drawOnion(c, project, layer, frame, before, after) {
   if (!layer.visible) return;
-  if (!tint || tint.width !== project.width || tint.height !== project.height) tint = makeCanvas(project.width, project.height);
-  const t = tint.getContext("2d");
-  const { previous, next } = m.onionDrawings(layer, frame, before, after);
+  const { previous, next } = m.onionDrawings(layer, frame, before, after), matrix = m.viewMatrix(project, layer, frame);
   for (const [ids, color] of [[previous, "#e0413a"], [next, "#2f74e0"]]) {
     for (let i = ids.length - 1; i >= 0; i--) {
-      t.globalCompositeOperation = "source-over";
-      t.clearRect(0, 0, tint.width, tint.height);
-      t.drawImage(drawingImage(project, ids[i]), 0, 0);
+      const image = drawingImage(project, ids[i], detailFor(matrix));
+      if (!image) continue;
+      const t = scratchCanvas(0, project.width, project.height);
+      place(t, image, matrix);
+      t.setTransform(1, 0, 0, 1, 0, 0);
       t.globalCompositeOperation = "source-atop";
       t.fillStyle = color;
-      t.fillRect(0, 0, tint.width, tint.height);
+      t.fillRect(0, 0, project.width, project.height);
       c.globalAlpha = 0.35 / (i + 1);
-      c.drawImage(tint, 0, 0);
+      c.drawImage(t.canvas, 0, 0);
     }
   }
   c.globalAlpha = 1;
 }
 
-Object.assign(m, { makeCanvas, drawStroke, drawingImage, drawLayers, renderFrame, drawOnion });
+Object.assign(m, { makeCanvas, drawStroke, itemsImage, drawingImage, drawItems, place, drawLayer, drawLayers, renderFrame, drawOnion, loadPictures,
+  whenPictureLoads(fn) { onPicture = fn; } });
 })();

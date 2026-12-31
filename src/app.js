@@ -1,42 +1,60 @@
-// Connects the screen to the project: tools, buttons, playback, saving and export.
+// Connects the screen to the project: tools, panels, playback, saving and export.
 (function () {
 const m = globalThis.Bonewire;
 const $ = (id) => document.getElementById(id);
-const stage = $("stage"), ctx = stage.getContext("2d");
+const wrap = $("stageWrap"), stage = $("stage"), ctx = stage.getContext("2d"), overlay = $("overlay"), over = overlay.getContext("2d");
 
 let project = m.createProject();
 let frame = 0, layerId = project.layers[0].id, swatchId = project.palette[0].id;
+let cameraPicked = false; // True when the camera row is chosen instead of a layer.
 let tool = "brush", playing = false, busy = false;
-let gesture = null; // The line or erase in progress.
+let gesture = null; // The line, erase or drag in progress.
+let selected = []; // Positions of the selected items in the current drawing.
+let clipboard = [];
+let sound = { data: null, buffer: null, wave: null, fps: 0 };
+const view = { zoom: 1, x: 0, y: 0 };
 const history = new m.History();
 const layer = () => m.getLayer(project, layerId);
+const target = () => (cameraPicked ? "camera" : layerId);
+const drawingId = () => m.drawingAt(layer(), frame);
+const itemsHere = () => (drawingId() ? project.drawings[drawingId()].items : []);
 
 const timeline = m.createTimeline({
   scroll: $("gridScroll"), space: $("gridSpace"), canvas: $("grid"), layerList: $("layerList"),
-  get: () => ({ project, frame, layerId }),
+  get: () => ({ project, frame, layerId, camera: cameraPicked, wave: sound.wave }),
   onSelect(f, id) {
-    if (busy || gesture) return;
+    if (!ready()) return;
     if (playing) stop();
+    const scrubbed = f !== frame;
     frame = f;
-    if (id) layerId = id;
+    if (id) pick(id);
+    selected = [];
     refresh();
+    if (scrubbed && sound.buffer) m.playSound(sound.buffer, f / project.fps, Math.max(0.08, 1 / project.fps));
   },
   onMove(id, from, to) {
     const next = m.moveExposure(project, id, from, to);
     if (next !== project) commit(next, { frame: next.layers.find((l) => l.id === id).exposures.reduce((a, e) => (e.start <= to ? e.start : a), 0) });
   },
+  onMoveKeys(id, from, to) { commit(m.moveKeys(project, id, from, to), { frame: to }); },
 });
+function pick(id) {
+  cameraPicked = id === "camera";
+  if (cameraPicked) setTool("move"); // So dragging the picture moves the camera.
+  else layerId = id;
+}
 
 // ---------- changing the project ----------
 // Every change goes through commit(), so everything can be undone and is autosaved.
-function commit(next, view = {}) {
+function commit(next, state = {}) {
   if (next === project) return;
   const before = { project, frame, layerId };
-  const after = { project: next, frame, layerId, ...view };
+  const after = { project: next, frame, layerId, ...state };
   history.run({ do: () => show(after), undo: () => show(before) });
 }
 function show(state) {
   ({ project, frame, layerId } = state);
+  selected = [];
   fixSelection();
   refresh();
   scheduleAutosave();
@@ -55,26 +73,42 @@ function edit(fn) {
 }
 function undo() { if (ready()) { if (playing) stop(); history.undo(); } }
 function redo() { if (ready()) { if (playing) stop(); history.redo(); } }
+// Changes the project while dragging, then saves the whole drag as one undo step.
+function preview() {
+  const original = project;
+  return {
+    original,
+    show(next) { project = next; drawStage(); },
+    finish(cancelled) {
+      const next = project;
+      project = original;
+      if (cancelled || next === original) refresh(); else commit(next);
+    },
+  };
+}
 
 // ---------- showing the project ----------
-function onionOn() { return $("onion").checked && !playing; }
+const onionOn = () => $("onion").checked && !playing;
 // Paints the layers behind the current one, then the onion skin on top of them.
 function drawBehind(c) {
   m.drawLayers(c, project, project.layers.slice(0, project.layers.indexOf(layer())), frame);
   if (onionOn()) m.drawOnion(c, project, layer(), frame, Number($("onionBefore").value), Number($("onionAfter").value));
 }
 function drawStage() {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, project.width, project.height);
   drawBehind(ctx);
   m.drawLayers(ctx, project, project.layers.slice(project.layers.indexOf(layer())), frame);
+  drawOverlay();
 }
+m.whenPictureLoads(() => { if (!gesture && !busy) refresh(); });
 
 let warnTimer = 0;
 function warn(text) {
   $("status").textContent = text;
   $("status").className = "warn";
   clearTimeout(warnTimer);
-  warnTimer = setTimeout(showStatus, 2500);
+  warnTimer = setTimeout(showStatus, 3000);
 }
 function showStatus() {
   clearTimeout(warnTimer);
@@ -85,47 +119,76 @@ function showStatus() {
 function refresh() {
   if (stage.width !== project.width || stage.height !== project.height) {
     stage.width = project.width; stage.height = project.height;
-    fitStage();
+    placeStage();
   }
+  syncSound();
   drawStage();
   showLayers();
   showPalette();
+  showMotion();
+  showLibrary();
   const l = layer(), shown = m.exposureIndexAt(l, frame) !== -1;
   $("undo").disabled = !history.done.length;
   $("redo").disabled = !history.undone.length;
   $("deleteLayer").disabled = project.layers.length <= 1;
   $("deleteSwatch").disabled = project.palette.length <= 1;
   for (const id of ["holdLess", "holdMore", "deleteDrawing"]) $(id).disabled = !shown;
-  $("blank").disabled = $("duplicate").disabled = !m.drawingAt(l, frame);
+  $("blank").disabled = $("duplicate").disabled = !drawingId();
+  showSelectionButtons();
   $("fps").value = project.fps;
   $("frameCount").value = project.frameCount;
+  $("layerBox").hidden = $("effectsBox").hidden = $("drawingsBox").hidden = cameraPicked;
   $("layerName").value = l.name;
-  $("opacity").value = Math.round(l.opacity * 100);
-  $("opacityOut").value = $("opacity").value + "%";
+  $("parent").replaceChildren(new Option("Nothing", ""), ...project.layers.filter((x) => m.canParent(project, l.id, x.id)).map((x) => new Option(x.name, x.id)));
+  $("parent").value = l.parent || "";
+  $("distance").value = l.z;
+  $("blend").value = l.blend;
+  $("masked").checked = l.masked;
+  const size = `${project.width}x${project.height}`;
+  if (![...$("sceneSize").options].some((o) => o.value === size)) $("sceneSize").add(new Option(`${project.width} × ${project.height}`, size));
+  $("sceneSize").value = size;
   $("play").textContent = playing ? "Pause" : "Play";
   showStatus();
   timeline.reveal();
   timeline.draw();
 }
+function showSelectionButtons() {
+  for (const id of ["copy", "flipX", "flipY", "recolor", "deleteSelection"]) $(id).disabled = !selected.length;
+  $("paste").disabled = !clipboard.length;
+}
 
+function layerRow(text, active, onPick, note) {
+  const row = document.createElement("div");
+  row.className = "layer" + (active ? " active" : "");
+  const name = document.createElement("span");
+  name.textContent = text;
+  if (note) { const em = document.createElement("em"); em.textContent = " " + note; name.append(em); }
+  row.append(name);
+  if (onPick) row.addEventListener("click", () => { if (ready()) { onPick(); selected = []; refresh(); } });
+  return row;
+}
+function rowButton(text, title, off, onClick) {
+  const b = document.createElement("button");
+  b.textContent = text; b.title = title; b.className = off ? "off" : "";
+  b.addEventListener("click", (e) => { e.stopPropagation(); if (ready()) onClick(); });
+  return b;
+}
 function showLayers() {
-  $("layerList").replaceChildren(...project.layers.slice().reverse().map((l) => {
-    const row = document.createElement("div");
-    row.className = "layer" + (l.id === layerId ? " active" : "");
-    const name = document.createElement("span");
-    name.textContent = l.name;
-    const toggle = (text, title, off, changes) => {
-      const b = document.createElement("button");
-      b.textContent = text; b.title = title; b.className = off ? "off" : "";
-      b.addEventListener("click", (e) => { e.stopPropagation(); if (ready()) commit(m.updateLayer(project, l.id, changes)); });
-      return b;
-    };
-    row.append(name,
-      toggle(l.visible ? "Hide" : "Show", l.visible ? "Hide this layer" : "Show this layer", !l.visible, { visible: !l.visible }),
-      toggle(l.locked ? "Unlock" : "Lock", l.locked ? "Allow changes" : "Prevent changes", l.locked, { locked: !l.locked }));
-    row.addEventListener("click", () => { if (ready()) { layerId = l.id; refresh(); } });
-    return row;
-  }));
+  const rows = [layerRow("Camera", cameraPicked, () => pick("camera"))];
+  for (const l of project.layers.slice().reverse()) {
+    const parent = l.parent && m.getLayer(project, l.parent);
+    const row = layerRow(l.name, !cameraPicked && l.id === layerId, () => pick(l.id), parent ? "→ " + parent.name : l.masked ? "(inside)" : "");
+    row.append(
+      rowButton(l.visible ? "Hide" : "Show", l.visible ? "Hide this layer" : "Show this layer", !l.visible, () => commit(m.updateLayer(project, l.id, { visible: !l.visible }))),
+      rowButton(l.locked ? "Unlock" : "Lock", l.locked ? "Allow changes" : "Prevent changes", l.locked, () => commit(m.updateLayer(project, l.id, { locked: !l.locked }))));
+    rows.push(row);
+  }
+  if (project.audio) {
+    const row = layerRow("♪ " + project.audio.name, false, null);
+    row.append(rowButton("Remove", "Remove the sound", false, () => commit({ ...project, audio: null })));
+    rows.push(row);
+  }
+  $("layerList").replaceChildren(...rows);
 }
 
 function showPalette() {
@@ -141,113 +204,322 @@ function showPalette() {
   $("swatchName").value = s.name;
 }
 
-function fitStage() {
-  const box = $("stageWrap").getBoundingClientRect();
-  const scale = Math.max(0.05, Math.min((box.width - 24) / project.width, (box.height - 24) / project.height));
-  stage.style.width = project.width * scale + "px";
-  stage.style.height = project.height * scale + "px";
-}
-new ResizeObserver(fitStage).observe($("stageWrap"));
+// ---------- motion and effects panels ----------
+// name, label, how many shown units make 1, step
+const MOTION = [["x", "Move →", 1, 1], ["y", "Move ↓", 1, 1], ["rotation", "Turn °", 1, 1], ["scaleX", "Width %", 100, 1], ["scaleY", "Height %", 100, 1], ["opacity", "Opacity %", 100, 5]];
+const CAMERA = [["x", "Move →", 1, 1], ["y", "Move ↓", 1, 1], ["rotation", "Turn °", 1, 1], ["zoom", "Zoom %", 100, 5]];
+const EFFECTS = [["blur", "Blur", 1, 1], ["glow", "Glow", 1, 1], ["shadow", "Shadow", 1, 1], ["brightness", "Brightness %", 100, 5], ["saturation", "Color %", 100, 5], ["hue", "Hue °", 1, 5]];
+const LOWEST = { opacity: 0, zoom: 0.05, blur: 0, glow: 0, shadow: 0, brightness: 0, saturation: 0 };
 
-// ---------- drawing with the mouse or pen ----------
-function toCanvas(e) {
-  const r = stage.getBoundingClientRect();
-  return {
-    x: ((e.clientX - r.left) * project.width) / r.width,
-    y: ((e.clientY - r.top) * project.height) / r.height,
-    pressure: e.pointerType === "pen" ? e.pressure : 1,
-  };
+function propRow([name, text, unit, step]) {
+  const thing = m.track(project, target()), row = document.createElement("div"), label = document.createElement("label");
+  const input = document.createElement("input"), key = document.createElement("button");
+  row.className = "prop";
+  input.type = "number"; input.step = step; input.id = "prop-" + name; label.htmlFor = input.id; label.textContent = text;
+  input.value = Math.round(m.readValue(thing, name, frame) * unit * 100) / 100;
+  input.addEventListener("change", () => {
+    let value = Number(input.value) / unit;
+    if (!Number.isFinite(value) || input.value === "") return refresh();
+    if (name in LOWEST) value = Math.max(LOWEST[name], value);
+    if (name === "opacity") value = Math.min(1, value);
+    changeValues({ [name]: value });
+  });
+  const here = m.keyAt(thing, name, frame), keyed = thing.keys[name];
+  key.textContent = "◆"; key.id = "key-" + name;
+  key.title = here ? "Remove this keyframe" : "Add a keyframe here";
+  key.className = (keyed ? "keyed" : "") + (here ? " here" : "");
+  key.addEventListener("click", () => { if (canMove()) commit(m.toggleKey(project, target(), name, frame)); });
+  row.append(label, input, key);
+  return row;
 }
-
-stage.addEventListener("pointerdown", (e) => {
-  if (e.button > 0 || !ready()) return;
+function canMove() {
+  if (!ready()) return false;
   if (playing) stop();
+  if (!cameraPicked && layer().locked) { warn("This layer is locked"); return false; }
+  return true;
+}
+function changeValues(changes) {
+  if (canMove()) commit(m.setValues(project, target(), frame, changes, $("animate").checked));
+}
+function showMotion() {
+  const thing = m.track(project, target()), frames = m.keyFrames(thing);
+  $("motionName").textContent = cameraPicked ? "Camera" : layer().name;
+  $("motion").replaceChildren(...(cameraPicked ? CAMERA : MOTION).map(propRow));
+  $("effects").replaceChildren(...(cameraPicked ? [] : EFFECTS.map(propRow)));
+  $("prevKey").disabled = !frames.some((f) => f < frame);
+  $("nextKey").disabled = !frames.some((f) => f > frame);
+  const key = Object.values(thing.keys).flat().find((k) => k.frame === frame);
+  $("ease").disabled = !key;
+  if (key) $("ease").value = key.hold ? "hold" : Object.keys(m.EASES).find((n) => String(m.EASES[n]) === String(key.ease)) || "smooth";
+}
+$("ease").addEventListener("change", (e) => { if (canMove()) commit(m.setEase(project, target(), frame, e.target.value)); });
+function jumpKey(direction) {
+  const frames = m.keyFrames(m.track(project, target()));
+  const f = direction > 0 ? frames.find((x) => x > frame) : frames.findLast((x) => x < frame);
+  if (f !== undefined && f < project.frameCount) goTo(f);
+}
+$("prevKey").addEventListener("click", () => jumpKey(-1));
+$("nextKey").addEventListener("click", () => jumpKey(1));
+
+// ---------- drawing library ----------
+let libraryKey = null;
+function showLibrary() {
+  const l = layer(), ids = [...new Set(l.exposures.map((e) => e.drawingId).filter(Boolean))], shown = drawingId();
+  const now = [project.palette, shown, project.width, ...ids.map((id) => project.drawings[id])];
+  if (libraryKey && now.length === libraryKey.length && now.every((v, i) => v === libraryKey[i])) return;
+  libraryKey = now;
+  $("library").replaceChildren(...ids.slice(0, 90).map((id, i) => {
+    const b = document.createElement("button"), small = m.makeCanvas(96, (96 * project.height) / project.width), k = 96 / project.width;
+    const image = project.drawings[id].items.length ? m.drawingImage(project, id) : null;
+    if (image) m.place(small.getContext("2d"), image, [k, 0, 0, k, 0, 0]);
+    b.append(small);
+    b.title = b.ariaLabel = "Drawing " + (i + 1);
+    b.className = id === shown ? "active" : "";
+    b.addEventListener("click", () => edit(() => commit(m.substitute(project, layerId, frame, id))));
+    return b;
+  }));
+}
+
+// ---------- the view: zoom, pan and positions ----------
+let shownScale = 1, left = 0, top = 0;
+function placeStage() {
+  const w = wrap.clientWidth, h = wrap.clientHeight, ratio = window.devicePixelRatio || 1;
+  const fit = Math.max(0.02, Math.min((w - 24) / project.width, (h - 24) / project.height));
+  shownScale = fit * view.zoom;
+  left = (w - project.width * shownScale) / 2 + view.x;
+  top = (h - project.height * shownScale) / 2 + view.y;
+  Object.assign(stage.style, { left: left + "px", top: top + "px", width: project.width * shownScale + "px", height: project.height * shownScale + "px" });
+  overlay.width = w * ratio; overlay.height = h * ratio;
+  overlay.style.width = w + "px"; overlay.style.height = h + "px";
+  $("zoomFit").textContent = Math.round(view.zoom * 100) + "%";
+  drawOverlay();
+}
+new ResizeObserver(placeStage).observe(wrap);
+function zoomAt(factor, x = wrap.clientWidth / 2, y = wrap.clientHeight / 2) {
+  const zoom = Math.min(16, Math.max(0.2, view.zoom * factor)), k = zoom / view.zoom;
+  // Keeps the spot under the mouse still.
+  view.x = x - wrap.clientWidth / 2 - (x - wrap.clientWidth / 2 - view.x) * k;
+  view.y = y - wrap.clientHeight / 2 - (y - wrap.clientHeight / 2 - view.y) * k;
+  view.zoom = zoom;
+  placeStage();
+}
+function resetView() { Object.assign(view, { zoom: 1, x: 0, y: 0 }); placeStage(); }
+wrap.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  const r = wrap.getBoundingClientRect();
+  if (!gesture) zoomAt(Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0015)), e.clientX - r.left, e.clientY - r.top);
+}, { passive: false });
+$("zoomIn").addEventListener("click", () => zoomAt(1.25));
+$("zoomOut").addEventListener("click", () => zoomAt(0.8));
+$("zoomFit").addEventListener("click", resetView);
+
+// Positions come in three kinds: the window (screen), the picture (stage), and inside a moved layer.
+const layerMatrix = () => m.viewMatrix(project, layer(), frame);
+function toStage(e) {
+  const r = wrap.getBoundingClientRect();
+  return { x: (e.clientX - r.left - left) / shownScale, y: (e.clientY - r.top - top) / shownScale, pressure: e.pointerType === "pen" ? e.pressure : 1 };
+}
+const toScreen = (p) => ({ x: p.x * shownScale + left, y: p.y * shownScale + top });
+const layerToScreen = (p, matrix = layerMatrix()) => toScreen(m.apply(matrix, p));
+
+// ---------- handles drawn over the picture ----------
+const RING = 62;
+let marquee = null, liveTransform = null;
+const cornersOf = (b) => [[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]].map(([x, y]) => ({ x, y }));
+const selectedItems = () => selected.map((i) => itemsHere()[i]).filter(Boolean);
+function selectionShape() {
+  const box = m.itemBounds(selectedItems());
+  if (!box) return null;
+  const matrix = liveTransform ? m.multiply(layerMatrix(), liveTransform) : layerMatrix();
+  const corners = cornersOf(box).map((p) => layerToScreen(p, matrix));
+  const mid = { x: (corners[0].x + corners[1].x) / 2, y: (corners[0].y + corners[1].y) / 2 };
+  const low = { x: (corners[2].x + corners[3].x) / 2, y: (corners[2].y + corners[3].y) / 2 };
+  const length = Math.hypot(mid.x - low.x, mid.y - low.y) || 1;
+  return { box, corners, turn: { x: mid.x + ((mid.x - low.x) / length) * 26, y: mid.y + ((mid.y - low.y) / length) * 26 }, mid };
+}
+function rigShape() {
+  const p = layerToScreen(m.pivotOf(project, layer()));
+  const w = layerMatrix(), a = Math.atan2(w[1], w[0]), at = (turn) => ({ x: p.x + Math.cos(a + turn) * RING, y: p.y + Math.sin(a + turn) * RING });
+  return { pivot: p, turn: at(-Math.PI / 2), size: at(Math.PI / 4) };
+}
+function drawOverlay() {
+  const ratio = window.devicePixelRatio || 1;
+  over.setTransform(ratio, 0, 0, ratio, 0, 0);
+  over.clearRect(0, 0, wrap.clientWidth, wrap.clientHeight);
+  if (playing) return;
+  const dot = (p, r, fill) => { over.beginPath(); over.arc(p.x, p.y, r, 0, 7); over.fillStyle = fill; over.fill(); over.stroke(); };
+  over.lineWidth = 1.5; over.strokeStyle = "#2f6fd6";
+  if (marquee) {
+    over.setLineDash([4, 3]);
+    over.beginPath(); marquee.forEach((p, i) => (i ? over.lineTo(p.x, p.y) : over.moveTo(p.x, p.y))); over.closePath(); over.stroke();
+    over.setLineDash([]);
+  }
+  const s = tool === "select" && selected.length ? selectionShape() : null;
+  if (s) {
+    over.beginPath(); s.corners.forEach((p, i) => (i ? over.lineTo(p.x, p.y) : over.moveTo(p.x, p.y))); over.closePath();
+    over.moveTo(s.mid.x, s.mid.y); over.lineTo(s.turn.x, s.turn.y); over.stroke();
+    for (const p of s.corners) { over.fillStyle = "#fff"; over.fillRect(p.x - 4, p.y - 4, 8, 8); over.strokeRect(p.x - 4, p.y - 4, 8, 8); }
+    dot(s.turn, 5, "#fff");
+  }
+  if (tool === "move" && !cameraPicked) {
+    const g = rigShape();
+    over.beginPath(); over.arc(g.pivot.x, g.pivot.y, RING, 0, 7); over.stroke();
+    dot(g.turn, 6, "#ffd479");
+    over.fillStyle = "#fff"; over.fillRect(g.size.x - 5, g.size.y - 5, 10, 10); over.strokeRect(g.size.x - 5, g.size.y - 5, 10, 10);
+    dot(g.pivot, 5, "#ff7a59");
+  }
+}
+
+// ---------- mouse and pen ----------
+wrap.addEventListener("pointerdown", (e) => {
+  if (!ready()) return;
+  if (e.button === 1 || (e.button === 0 && tool === "hand")) { e.preventDefault(); return begin(e, startPan(e)); }
+  if (e.button !== 0) return;
+  if (playing) stop();
+  const p = toStage(e);
+  if (tool === "move" && cameraPicked) return begin(e, startCamera(p));
   if (layer().locked) return warn("This layer is locked");
   if (!layer().visible) return warn("This layer is hidden");
-  if (tool === "fill") return fillAt(toCanvas(e));
-  stage.setPointerCapture(e.pointerId);
-  gesture = tool === "eraser" ? startErase(toCanvas(e)) : startStroke(toCanvas(e));
-  gesture.pointerId = e.pointerId;
+  if (tool === "move") return begin(e, startRig(p));
+  if (cameraPicked) { cameraPicked = false; refresh(); }
+  const q = m.apply(m.invert(layerMatrix()), p);
+  if (tool === "fill") return fillAt(q);
+  if (tool === "select") return begin(e, startSelect(q, e));
+  if (tool === "eraser") return begin(e, inLayer(startErase(q)));
+  if (tool === "brush") return begin(e, inLayer(startStroke(q)));
+  begin(e, inLayer(startShape(q)));
 });
-stage.addEventListener("pointermove", (e) => {
+function begin(e, g) {
+  if (!g) return;
+  wrap.setPointerCapture(e.pointerId);
+  gesture = g;
+  gesture.pointerId = e.pointerId;
+}
+// Gives a drawing tool its positions inside the layer, even when the layer has been moved or turned.
+function inLayer(g) {
+  const back = m.invert(layerMatrix()), move = g.move;
+  g.move = (points, e) => move(points.map((p) => m.apply(back, p)), e);
+  return g;
+}
+wrap.addEventListener("pointermove", (e) => {
   if (!gesture || e.pointerId !== gesture.pointerId) return; // Ignores a resting palm.
   const all = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
-  gesture.move((all.length ? all : [e]).map(toCanvas));
+  gesture.move((all.length ? all : [e]).map(toStage), e);
 });
 for (const type of ["pointerup", "pointercancel"]) {
-  stage.addEventListener(type, (e) => {
+  wrap.addEventListener(type, (e) => {
     if (!gesture || e.pointerId !== gesture.pointerId) return;
     const g = gesture;
     gesture = null;
     g.end(type === "pointercancel");
   });
 }
+function startPan(first) {
+  const x = view.x - first.clientX, y = view.y - first.clientY;
+  return { move(_, e) { view.x = x + e.clientX; view.y = y + e.clientY; placeStage(); }, end() {} };
+}
 
-function startStroke(first) {
-  const stroke = { type: "stroke", swatchId, size: Number($("size").value), points: [first] };
-  const color = m.colorOf(project, swatchId), follow = 1 - Number($("smooth").value) / 100;
-  const { width: w, height: h } = project, at = project.layers.indexOf(layer()), id = m.drawingAt(layer(), frame);
-  // Prepare what is behind and in front once, so drawing stays quick with many layers.
-  const [behind, live, front] = [0, 0, 0].map(() => m.makeCanvas(w, h));
-  const b = behind.getContext("2d"), l = live.getContext("2d");
-  drawBehind(b);
+// Prepares what is behind and in front once, so drawing stays quick with many layers.
+function liveLayers() {
+  const { width: w, height: h } = project, at = project.layers.indexOf(layer());
+  const behind = m.makeCanvas(w, h), front = m.makeCanvas(w, h);
+  drawBehind(behind.getContext("2d"));
   m.drawLayers(front.getContext("2d"), project, project.layers.slice(at + 1), frame);
-  if (id) l.drawImage(m.drawingImage(project, id), 0, 0);
-  const compose = () => {
+  // image replaces the layer's picture. extra paints on top of it.
+  return (image, extra) => {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, w, h);
     ctx.drawImage(behind, 0, 0);
-    ctx.globalAlpha = layer().opacity;
-    ctx.drawImage(live, 0, 0);
-    ctx.globalAlpha = 1;
+    m.drawLayer(ctx, project, layer(), frame, image);
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, Math.max(0, m.readValue(layer(), "opacity", frame)));
+    extra(ctx);
+    ctx.restore();
     ctx.drawImage(front, 0, 0);
   };
+}
+const round = (stroke) => { for (const p of stroke.points) for (const k of ["x", "y", "pressure"]) p[k] = Math.round(p[k] * 100) / 100; };
+const newStroke = (points) => ({
+  type: "stroke", swatchId, size: Number($("size").value), points,
+  ...($("brush").value === "pencil" && { brush: "pencil", seed: Math.floor(Math.random() * 1e6) }),
+});
+
+function startStroke(first) {
+  const stroke = newStroke([first]), color = m.colorOf(project, swatchId), follow = 1 - Number($("smooth").value) / 100;
+  const compose = liveLayers(), ink = m.makeCanvas(project.width, project.height), l = ink.getContext("2d");
+  l.setTransform(...layerMatrix());
+  const draw = () => compose(undefined, (c) => c.drawImage(ink, 0, 0));
   m.drawStroke(l, stroke, color);
-  compose();
-  let target = first;
+  draw();
+  let last = first;
   const add = (p) => {
-    const last = stroke.points[stroke.points.length - 1];
-    if (Math.hypot(p.x - last.x, p.y - last.y) < 0.4) return;
+    const end = stroke.points[stroke.points.length - 1];
+    if (Math.hypot(p.x - end.x, p.y - end.y) < 0.4) return;
     stroke.points.push(p);
     m.drawStroke(l, stroke, color, stroke.points.length - 1);
   };
   return {
     move(points) {
       for (const p of points) {
-        const last = stroke.points[stroke.points.length - 1];
-        add({ x: last.x + (p.x - last.x) * follow, y: last.y + (p.y - last.y) * follow, pressure: p.pressure });
-        target = p;
+        const end = stroke.points[stroke.points.length - 1];
+        add({ x: end.x + (p.x - end.x) * follow, y: end.y + (p.y - end.y) * follow, pressure: p.pressure });
+        last = p;
       }
-      compose();
+      draw();
     },
     end(cancelled) {
       if (cancelled) return refresh();
-      const last = stroke.points[stroke.points.length - 1];
-      add({ ...target, pressure: target.pressure || last.pressure }); // Finish where the pen lifted.
-      for (const p of stroke.points) for (const k of ["x", "y", "pressure"]) p[k] = Math.round(p[k] * 100) / 100;
+      const end = stroke.points[stroke.points.length - 1];
+      add({ ...last, pressure: last.pressure || end.pressure }); // Finish where the pen lifted.
+      round(stroke);
       commit(m.addItem(project, layerId, frame, stroke));
     },
   };
 }
 
-// Distance from a point to a line, used to see what the eraser or bucket touches.
-function touches(stroke, p, reach) {
-  const pts = stroke.points, limit = reach + stroke.size / 2;
-  for (let i = 0; i < pts.length; i++) {
-    const a = pts[Math.max(0, i - 1)], b = pts[i], dx = b.x - a.x, dy = b.y - a.y;
-    const t = Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
-    if (Math.hypot(p.x - a.x - dx * t, p.y - a.y - dy * t) <= limit) return true;
+function shapePoints(kind, a, b, straight) {
+  let dx = b.x - a.x, dy = b.y - a.y;
+  if (straight && kind === "line") {
+    const angle = (Math.round(Math.atan2(dy, dx) / (Math.PI / 12)) * Math.PI) / 12, length = Math.hypot(dx, dy);
+    dx = Math.cos(angle) * length; dy = Math.sin(angle) * length;
+  } else if (straight) {
+    const s = Math.max(Math.abs(dx), Math.abs(dy));
+    dx = s * (dx < 0 ? -1 : 1); dy = s * (dy < 0 ? -1 : 1);
   }
-  return false;
+  const p = (x, y) => ({ x, y, pressure: 1 });
+  if (kind === "line") return [p(a.x, a.y), p(a.x + dx, a.y + dy)];
+  if (kind === "rect") return [p(a.x, a.y), p(a.x + dx, a.y), p(a.x + dx, a.y + dy), p(a.x, a.y + dy), p(a.x, a.y)];
+  return Array.from({ length: 73 }, (_, i) => {
+    const t = (i / 72) * Math.PI * 2;
+    return p(a.x + dx / 2 + (Math.cos(t) * dx) / 2, a.y + dy / 2 + (Math.sin(t) * dy) / 2);
+  });
+}
+function startShape(first) {
+  const kind = tool, stroke = newStroke([first]), color = m.colorOf(project, swatchId), compose = liveLayers(), matrix = layerMatrix();
+  let moved = false;
+  return {
+    move(points, e) {
+      const p = points[points.length - 1];
+      stroke.points = shapePoints(kind, first, p, e.shiftKey);
+      moved = Math.hypot(p.x - first.x, p.y - first.y) > 2;
+      compose(undefined, (c) => { c.setTransform(...matrix); m.drawStroke(c, stroke, color); });
+    },
+    end(cancelled) {
+      if (cancelled || !moved) return refresh();
+      round(stroke);
+      commit(m.addItem(project, layerId, frame, stroke));
+    },
+  };
 }
 
 function startErase(first) {
-  const original = project, id = m.drawingAt(layer(), frame), reach = Number($("size").value) / 2;
+  const change = preview(), id = drawingId(), reach = Number($("size").value) / 2;
   let last = first, moved = false;
-  const setItems = (items) => { project = m.setItems(project, id, items); drawStage(); };
+  const setItems = (items) => change.show(m.setItems(project, id, items));
   const erase = (p) => {
     if (!id) return;
     const items = project.drawings[id].items;
-    const keep = items.filter((it) => it.type !== "stroke" || !touches(it, p, reach));
+    const keep = items.filter((it) => it.type !== "stroke" || !m.touches(it, p, reach));
     if (keep.length !== items.length) setItems(keep);
   };
   erase(first);
@@ -262,40 +534,197 @@ function startErase(first) {
       }
     },
     end(cancelled) {
-      // A click that hits no line removes the filled area under it.
-      if (!cancelled && id && project === original && !moved) {
-        const items = project.drawings[id].items;
-        const i = items.findLastIndex((it) => it.type === "fill" && m.runsContain(it.runs, first.x, first.y));
+      // A click that hits no line removes the filled area or picture under it.
+      if (!cancelled && id && project === change.original && !moved) {
+        const items = project.drawings[id].items, i = m.itemAt(items, first, 0);
         if (i !== -1) setItems(items.filter((_, n) => n !== i));
       }
-      const next = project;
-      project = original;
-      if (cancelled || next === original) return refresh();
-      commit(next);
+      change.finish(cancelled);
     },
   };
 }
 
 function fillAt(p) {
-  const id = m.drawingAt(layer(), frame);
-  const items = id ? project.drawings[id].items : [];
-  const line = items.findLastIndex((it) => it.type === "stroke" && touches(it, p, 0));
+  const id = drawingId(), items = itemsHere();
+  const line = items.findLastIndex((it) => it.type === "stroke" && m.touches(it, p, 0));
   if (line !== -1) {
     if (items[line].swatchId === swatchId) return;
     return commit(m.setItems(project, id, items.map((it, n) => (n === line ? { ...it, swatchId } : it))));
   }
-  const { width: w, height: h } = project;
-  const pixels = id ? m.drawingImage(project, id).getContext("2d").getImageData(0, 0, w, h).data : new Uint8ClampedArray(w * h * 4);
-  const runs = m.fillRuns(pixels, w, h, p.x, p.y, Number($("gap").value));
-  if (runs && runs.length) commit(m.addItem(project, layerId, frame, { type: "fill", swatchId, runs }));
+  // Look at the whole picture area, plus any part of the drawing outside it.
+  const b = m.itemBounds(items) || { x: 0, y: 0, w: 0, h: 0 }, far = 2;
+  const x0 = Math.floor(Math.max(-project.width * far, Math.min(0, b.x))), y0 = Math.floor(Math.max(-project.height * far, Math.min(0, b.y)));
+  const w = Math.ceil(Math.min(project.width * (far + 1), Math.max(project.width, b.x + b.w))) - x0;
+  const h = Math.ceil(Math.min(project.height * (far + 1), Math.max(project.height, b.y + b.h))) - y0;
+  const area = m.makeCanvas(w, h), c = area.getContext("2d", { willReadFrequently: true });
+  c.translate(-x0, -y0);
+  m.drawItems(c, project, items);
+  const runs = m.fillRuns(c.getImageData(0, 0, w, h).data, w, h, p.x - x0, p.y - y0, Number($("gap").value));
+  if (!runs || !runs.length) return;
+  commit(m.addItem(project, layerId, frame, { type: "fill", swatchId, runs: runs.map((v, i) => v + (i % 3 === 0 ? y0 : x0)) }));
+}
+
+// ---------- selecting parts of a drawing ----------
+const closeTo = (a, b, r = 10) => Math.hypot(a.x - b.x, a.y - b.y) <= r;
+function select(list) { selected = list; drawOverlay(); showSelectionButtons(); }
+const idle = () => ({ move() {}, end() {} });
+
+function startSelect(p, e) {
+  const items = itemsHere(), screen = layerToScreen(p), s = selected.length ? selectionShape() : null;
+  if (s) {
+    if (closeTo(screen, s.turn)) return startTransform("turn", p);
+    const corner = s.corners.findIndex((c) => closeTo(screen, c));
+    if (corner !== -1) return startTransform("size", p, -1, corner);
+  }
+  const hit = m.itemAt(items, p, 5 / (shownScale * m.scaleOf(layerMatrix())));
+  if (e.shiftKey && hit !== -1) {
+    select(selected.includes(hit) ? selected.filter((i) => i !== hit) : [...selected, hit]);
+    return idle();
+  }
+  const b = s && s.box;
+  if (b && p.x >= b.x && p.y >= b.y && p.x <= b.x + b.w && p.y <= b.y + b.h) return startTransform("move", p, hit);
+  if (hit !== -1) { select([hit]); return startTransform("move", p, hit); }
+  select([]);
+  return startMarquee(p);
+}
+function startMarquee(first) {
+  const back = m.invert(layerMatrix());
+  let box = null;
+  return {
+    move(points) {
+      const p = m.apply(back, points[points.length - 1]);
+      box = { x: Math.min(first.x, p.x), y: Math.min(first.y, p.y), w: Math.abs(p.x - first.x), h: Math.abs(p.y - first.y) };
+      marquee = cornersOf(box).map((q) => layerToScreen(q));
+      drawOverlay();
+    },
+    end(cancelled) {
+      marquee = null;
+      select(cancelled || !box ? [] : itemsHere().flatMap((it, i) => (m.inBox(it, box) ? [i] : [])));
+    },
+  };
+}
+function startTransform(kind, first, hit = -1, corner = 0) {
+  const items = itemsHere(), chosen = selected.slice(), matrix = layerMatrix(), back = m.invert(matrix);
+  const box = m.itemBounds(selectedItems()), center = { x: box.x + box.w / 2, y: box.y + box.h / 2 };
+  const rest = m.itemsImage(project, items.filter((_, i) => !chosen.includes(i))), part = m.itemsImage(project, chosen.map((i) => items[i]));
+  const compose = liveLayers(), start = layerToScreen(first);
+  let t = null;
+  function transform(p, e) {
+    if (kind === "move") return [1, 0, 0, 1, p.x - first.x, p.y - first.y];
+    if (kind === "turn") {
+      let degrees = ((Math.atan2(p.y - center.y, p.x - center.x) - Math.atan2(first.y - center.y, first.x - center.x)) * 180) / Math.PI;
+      if (e.shiftKey) degrees = Math.round(degrees / 15) * 15;
+      return m.around(center.x, center.y, degrees, 1, 1);
+    }
+    const from = cornersOf(box)[corner], anchor = cornersOf(box)[(corner + 2) % 4];
+    const ratio = (a, b) => Math.max(0.02, Math.abs(b) < 1 ? 1 : a / b);
+    let sx = ratio(p.x - anchor.x, from.x - anchor.x), sy = ratio(p.y - anchor.y, from.y - anchor.y);
+    if (!e.shiftKey) sx = sy = Math.max(0.02, ((p.x - anchor.x) * (from.x - anchor.x) + (p.y - anchor.y) * (from.y - anchor.y)) / (Math.hypot(box.w, box.h) ** 2 || 1));
+    return m.around(anchor.x, anchor.y, 0, sx, sy);
+  }
+  return {
+    move(points, e) {
+      const p = m.apply(back, points[points.length - 1]);
+      if (!t && closeTo(layerToScreen(p), start, 3)) return; // A click, not a drag.
+      t = liveTransform = transform(p, e);
+      compose(rest, (c) => { if (part) m.place(c, part, m.multiply(matrix, t)); });
+      drawOverlay();
+    },
+    end(cancelled) {
+      liveTransform = null;
+      if (cancelled || !t) { if (!cancelled && kind === "move" && hit !== -1) selected = [hit]; return refresh(); }
+      transformSelected(t, chosen);
+    },
+  };
+}
+function transformSelected(t, chosen = selected.slice()) {
+  commit(m.setItems(project, drawingId(), itemsHere().map((it, i) => (chosen.includes(i) ? m.transformItem(it, t) : it))));
+  select(chosen);
+}
+const withSelection = (fn) => () => { if (selected.length) edit(fn); };
+function flip(sx, sy) {
+  const b = m.itemBounds(selectedItems());
+  transformSelected(m.around(Math.round(b.x + b.w / 2), Math.round(b.y + b.h / 2), 0, sx, sy));
+}
+function copy() { if (selected.length) { clipboard = selectedItems(); showSelectionButtons(); warn("Copied"); } }
+function paste() {
+  if (!clipboard.length) return;
+  edit(() => {
+    const known = (it) => it.type === "image" || project.palette.some((s) => s.id === it.swatchId);
+    let next = project;
+    for (const it of clipboard) next = m.addItem(next, layerId, frame, known(it) ? it : { ...it, swatchId });
+    commit(next);
+    setTool("select");
+    const count = itemsHere().length;
+    select(clipboard.map((_, i) => count - clipboard.length + i));
+  });
+}
+const removeSelected = withSelection(() => commit(m.setItems(project, drawingId(), itemsHere().filter((_, i) => !selected.includes(i)))));
+$("copy").addEventListener("click", copy);
+$("paste").addEventListener("click", paste);
+$("flipX").addEventListener("click", withSelection(() => flip(-1, 1)));
+$("flipY").addEventListener("click", withSelection(() => flip(1, -1)));
+$("deleteSelection").addEventListener("click", removeSelected);
+$("recolor").addEventListener("click", withSelection(() => {
+  const chosen = selected.slice();
+  commit(m.setItems(project, drawingId(), itemsHere().map((it, i) => (chosen.includes(i) && it.type !== "image" ? { ...it, swatchId } : it))));
+  select(chosen);
+}));
+
+// ---------- moving whole layers and the camera ----------
+const animate = () => $("animate").checked;
+function startRig(p) {
+  const change = preview(), id = layerId, g = rigShape(), screen = toScreen(p), l = layer();
+  const read = (n) => m.readValue(l, n, frame), pivot = toStage0(g.pivot);
+  const parent = l.parent && m.getLayer(project, l.parent), cam = m.cameraMatrix(project, l, frame);
+  const outside = parent ? m.multiply(cam, m.worldMatrix(project, parent, frame)) : cam; // Everything that moves this layer from outside.
+  const back = m.invert([outside[0], outside[1], outside[2], outside[3], 0, 0]);
+  const set = (values) => change.show(m.setValues(change.original, id, frame, values, animate()));
+  const last = (points) => points[points.length - 1];
+  let move;
+  if (closeTo(screen, g.turn)) {
+    move = (q, e) => {
+      let turn = ((Math.atan2(q.y - pivot.y, q.x - pivot.x) - Math.atan2(p.y - pivot.y, p.x - pivot.x)) * 180) / Math.PI;
+      turn = ((turn + 540) % 360) - 180;
+      if (outside[0] * outside[3] - outside[1] * outside[2] < 0) turn = -turn;
+      const value = read("rotation") + turn;
+      set({ rotation: e.shiftKey ? Math.round(value / 15) * 15 : value });
+    };
+  } else if (closeTo(screen, g.size)) {
+    const k0 = Math.hypot(p.x - pivot.x, p.y - pivot.y) || 1;
+    move = (q) => { const k = Math.max(0.02, Math.hypot(q.x - pivot.x, q.y - pivot.y) / k0); set({ scaleX: read("scaleX") * k, scaleY: read("scaleY") * k }); };
+  } else if (closeTo(screen, g.pivot)) {
+    const inside = m.invert(layerMatrix());
+    move = (q) => change.show(m.movePivot(change.original, id, frame, m.apply(inside, { x: q.x, y: q.y })));
+  } else {
+    move = (q) => { const d = m.apply(back, { x: q.x - p.x, y: q.y - p.y }); set({ x: read("x") + d.x, y: read("y") + d.y }); };
+  }
+  return { move: (points, e) => move(last(points), e), end: (cancelled) => change.finish(cancelled) };
+}
+const toStage0 = (screen) => ({ x: (screen.x - left) / shownScale, y: (screen.y - top) / shownScale });
+function startCamera(p) {
+  const change = preview(), read = (n) => m.readValue(change.original.camera, n, frame); // Always from where the drag began.
+  const still = m.cameraMatrix(project, { z: 0 }, frame), back = m.invert([still[0], still[1], still[2], still[3], 0, 0]);
+  return {
+    move(points) {
+      const q = points[points.length - 1], d = m.apply(back, { x: q.x - p.x, y: q.y - p.y });
+      change.show(m.setValues(change.original, "camera", frame, { x: read("x") - d.x, y: read("y") - d.y }, animate()));
+    },
+    end: (cancelled) => change.finish(cancelled),
+  };
 }
 
 // ---------- tools and settings ----------
 function setTool(name) {
+  if (gesture) return;
   tool = name;
-  for (const b of document.querySelectorAll("[data-tool]")) b.classList.toggle("active", b.dataset.tool === name);
+  wrap.dataset.tool = name;
+  if (name !== "select") selected = [];
+  for (const b of document.querySelectorAll("button[data-tool]")) b.classList.toggle("active", b.dataset.tool === name);
+  showSelectionButtons();
+  drawOverlay();
 }
-for (const b of document.querySelectorAll("[data-tool]")) b.addEventListener("click", () => setTool(b.dataset.tool));
+for (const b of document.querySelectorAll("button[data-tool]")) b.addEventListener("click", () => setTool(b.dataset.tool));
 for (const id of ["size", "smooth", "gap"]) {
   const update = () => { $(id + "Out").value = $(id).value; };
   $(id).addEventListener("input", update);
@@ -322,21 +751,87 @@ $("deleteSwatch").addEventListener("click", () => {
 $("addLayer").addEventListener("click", () => {
   if (!ready()) return;
   const r = m.addLayer(project, layerId);
+  cameraPicked = false;
   commit(r.project, { layerId: r.layerId });
 });
 $("deleteLayer").addEventListener("click", () => edit(() => commit(m.deleteLayer(project, layerId))));
 $("layerUp").addEventListener("click", () => { if (ready()) commit(m.moveLayer(project, layerId, 1)); });
 $("layerDown").addEventListener("click", () => { if (ready()) commit(m.moveLayer(project, layerId, -1)); });
-$("layerName").addEventListener("change", (e) => { if (ready()) commit(m.updateLayer(project, layerId, { name: e.target.value.trim() || "Layer" })); });
-$("opacity").addEventListener("input", (e) => { $("opacityOut").value = e.target.value + "%"; });
-$("opacity").addEventListener("change", (e) => { if (ready()) commit(m.updateLayer(project, layerId, { opacity: Number(e.target.value) / 100 })); });
+const setLayer = (changes) => { if (ready()) commit(m.updateLayer(project, layerId, changes)); };
+$("layerName").addEventListener("change", (e) => setLayer({ name: e.target.value.trim() || "Layer" }));
+$("parent").addEventListener("change", (e) => { if (ready()) commit(m.setParent(project, layerId, e.target.value)); });
+$("distance").addEventListener("change", (e) => setLayer({ z: Math.min(9000, Math.max(-900, Number(e.target.value) || 0)) }));
+$("blend").addEventListener("change", (e) => setLayer({ blend: e.target.value }));
+$("masked").addEventListener("change", (e) => setLayer({ masked: e.target.checked }));
+
+const SIZES = [[960, 540, "Small"], [1280, 720, "HD"], [1920, 1080, "Full HD"], [1080, 1080, "Square"], [1080, 1920, "Phone"]];
+for (const [w, h, name] of SIZES) $("sceneSize").add(new Option(`${name} (${w} × ${h})`, `${w}x${h}`));
+$("sceneSize").addEventListener("change", (e) => {
+  const [width, height] = e.target.value.split("x").map(Number);
+  if (ready()) { commit({ ...project, width, height }); resetView(); }
+});
+
+// ---------- pictures and sound ----------
+const readFile = (file) => new Promise((resolve, reject) => {
+  const r = new FileReader();
+  r.onload = () => resolve(r.result);
+  r.onerror = () => reject(r.error);
+  r.readAsDataURL(file);
+});
+function chooseFile(button, input, megabytes, use) {
+  $(button).addEventListener("click", () => { if (ready()) $(input).click(); });
+  $(input).addEventListener("change", async (e) => {
+    const file = e.target.files[0];
+    e.target.value = "";
+    if (!file || !ready()) return;
+    if (file.size > megabytes * 1e6) return alert(`This file is too big. The limit is ${megabytes} MB.`);
+    if (playing) stop();
+    busy = true;
+    let done = null;
+    try { done = await use(file); } catch { alert("This file could not be opened. Try a different format."); }
+    busy = false;
+    if (done) done();
+  });
+}
+chooseFile("addPicture", "pictureFile", 20, async (file) => {
+  const data = await readFile(file), img = new Image();
+  img.src = data;
+  await img.decode();
+  const w = img.naturalWidth, h = img.naturalHeight, s = Math.min(1, project.width / w, project.height / h);
+  const item = { type: "image", data, w, h, matrix: [s, 0, 0, s, (project.width - w * s) / 2, (project.height - h * s) / 2] };
+  return () => edit(() => {
+    cameraPicked = false;
+    commit(m.addItem(project, layerId, frame, item));
+    setTool("select");
+    select([itemsHere().length - 1]);
+  });
+});
+chooseFile("addSound", "soundFile", 30, async (file) => {
+  const data = await readFile(file), buffer = await m.decode(data);
+  return () => {
+    let next = { ...project, audio: { name: file.name, data } };
+    const needed = Math.min(5000, Math.ceil(buffer.duration * project.fps));
+    if (needed > project.frameCount && confirm(`This sound is ${buffer.duration.toFixed(1)} seconds long. Make the scene long enough for all of it?`)) next = m.setFrameCount(next, needed);
+    sound = { data, buffer, wave: null, fps: 0 };
+    commit(next);
+  };
+});
+function syncSound() {
+  const data = project.audio ? project.audio.data : null;
+  if (sound.data !== data) {
+    m.stopSound();
+    sound = { data, buffer: null, wave: null, fps: 0 };
+    if (data) m.decode(data).then((buffer) => { if (sound.data === data) { sound.buffer = buffer; syncSound(); timeline.draw(); } }).catch(() => warn("The sound could not be played"));
+  }
+  if (sound.buffer && sound.fps !== project.fps) { sound.fps = project.fps; sound.wave = m.measure(sound.buffer, project.fps); }
+}
 
 // ---------- drawings and frames ----------
 const actions = {
   newDrawing: () => edit(() => { const r = m.newDrawing(project, layerId, frame); commit(r.project, { frame: r.frame }); }),
   duplicate: () => edit(() => {
-    if (!m.drawingAt(layer(), frame)) return;
-    // Copy goes after the whole hold, so the original keeps its timing.
+    if (!drawingId()) return;
+    // The copy goes after the whole hold, so the original keeps its timing.
     const l = layer(), i = m.exposureIndexAt(l, frame);
     const held = m.exposureEnd(project, l, i) - 1 > l.exposures[i].start && l.exposures[i].start === frame;
     if (held) return copyAfterHold(l, i);
@@ -363,6 +858,7 @@ function goTo(f) {
   if (!ready()) return;
   if (playing) stop();
   frame = (f + project.frameCount) % project.frameCount;
+  selected = [];
   refresh();
 }
 $("fps").addEventListener("change", (e) => {
@@ -377,16 +873,27 @@ $("frameCount").addEventListener("change", (e) => {
 
 // ---------- playback ----------
 let playTimer = 0;
-function play() {
+async function play() {
   if (!ready() || playing) return;
   playing = true;
-  const begin = performance.now() - (frame / project.fps) * 1000;
-  let shown = -1;
+  selected = [];
   refresh();
-  const tick = (now) => {
+  if (sound.buffer) await m.startAudio().catch(() => {});
+  if (!playing) return;
+  // Worked out from the clock, so speed is the same on every screen. With sound, the picture follows the sound.
+  const heard = sound.buffer, clock = heard ? m.soundClock : () => performance.now() / 1000;
+  const length = project.frameCount / project.fps;
+  let begin = clock() - frame / project.fps, shown = -1;
+  if (heard) m.playSound(heard, frame / project.fps, length - frame / project.fps);
+  const tick = () => {
     if (!playing) return;
-    // Worked out from the clock, so speed is the same on every screen.
-    frame = m.frameAtTime(Math.max(0, now - begin) / 1000, project.fps, project.frameCount);
+    let t = Math.max(0, clock() - begin);
+    if (t >= length) {
+      begin += Math.floor(t / length) * length;
+      t = Math.max(0, clock() - begin);
+      if (heard) m.playSound(heard, t, length - t);
+    }
+    frame = m.frameAtTime(t, project.fps, project.frameCount);
     if (frame !== shown) { shown = frame; drawStage(); showStatus(); timeline.reveal(); timeline.draw(); }
     playTimer = requestAnimationFrame(tick);
   };
@@ -395,6 +902,7 @@ function play() {
 function stop() {
   playing = false;
   cancelAnimationFrame(playTimer);
+  m.stopSound();
   refresh();
 }
 
@@ -403,23 +911,37 @@ window.addEventListener("keydown", (e) => {
   if (!loaded) return; // Still locked.
   const key = e.key.toLowerCase(), typing = e.target.matches('input[type="text"], input[type="number"], select');
   if (e.ctrlKey || e.metaKey) {
-    if (key === "s") { e.preventDefault(); saveProject(); }
-    else if (typing) return;
-    else if (key === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); }
-    else if (key === "y") { e.preventDefault(); redo(); }
+    const combos = {
+      s: saveProject, z: () => (e.shiftKey ? redo() : undo()), y: redo, c: copy, v: paste,
+      x: () => { if (selected.length) { copy(); removeSelected(); } },
+      a: () => { if (ready() && !cameraPicked) { setTool("select"); select(itemsHere().map((_, i) => i)); } },
+    };
+    if (Object.hasOwn(combos, key) && (!typing || key === "s")) { e.preventDefault(); combos[key](); }
     return;
   }
+  if (typing && (key === "enter" || key === "escape")) return e.target.blur(); // Saves the box and gives the keys back.
   if (typing || e.altKey) return;
+  if (key.startsWith("arrow")) {
+    if (e.target.matches('input[type="range"]')) return;
+    e.preventDefault();
+    const step = e.shiftKey ? 10 : 1, [dx, dy] = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }[key];
+    if (selected.length) edit(() => transformSelected([1, 0, 0, 1, dx * step, dy * step]));
+    else if (dx) goTo(frame + dx);
+    return;
+  }
   const keys = {
-    b: () => setTool("brush"), e: () => setTool("eraser"), g: () => setTool("fill"),
+    v: () => setTool("select"), m: () => setTool("move"), b: () => setTool("brush"), e: () => setTool("eraser"), g: () => setTool("fill"),
+    l: () => setTool("line"), r: () => setTool("rect"), c: () => setTool("ellipse"), h: () => setTool("hand"),
     " ": actions.play, ",": actions.prev, ".": actions.next, n: actions.newDrawing, d: actions.duplicate,
-    "+": actions.holdMore, "=": actions.holdMore, "-": actions.holdLess,
+    "+": actions.holdMore, "=": actions.holdMore, "-": actions.holdLess, 0: resetView,
+    delete: removeSelected, backspace: removeSelected, escape: () => { if (ready()) select([]); },
+    a: () => { $("animate").checked = !$("animate").checked; },
     o: () => { $("onion").checked = !$("onion").checked; if (ready()) drawStage(); },
   };
   if (Object.hasOwn(keys, key)) { e.preventDefault(); keys[key](); }
 });
 // Buttons give the keyboard back after a mouse click, so Space always plays.
-document.addEventListener("click", (e) => { if (e.detail && e.target.closest("button")) document.activeElement.blur(); });
+document.addEventListener("click", (e) => { if (e.detail && e.target.closest("button, summary")) document.activeElement.blur(); });
 
 // ---------- saving ----------
 function download(name, blob) {
@@ -435,6 +957,7 @@ function saveProject() {
 function replaceProject(next) {
   if (playing) stop();
   history.clear();
+  cameraPicked = false;
   show({ project: next, frame: 0, layerId: next.layers[next.layers.length - 1].id });
 }
 $("save").addEventListener("click", saveProject);
@@ -449,7 +972,7 @@ $("openFile").addEventListener("change", async (e) => {
     replaceProject(next);
   } catch (err) { alert("Could not open this file. " + err.message); }
 });
-const hasArt = () => Object.keys(project.drawings).length > 0;
+const hasArt = () => Object.keys(project.drawings).length > 0 || project.audio !== null;
 $("newProject").addEventListener("click", () => {
   if (ready() && (!hasArt() || confirm("Start a new project? Anything you haven't saved will be lost."))) replaceProject(m.createProject());
 });
@@ -488,50 +1011,6 @@ document.addEventListener("visibilitychange", () => { if (document.hidden && sav
 window.addEventListener("beforeunload", (e) => { if (saveTimer) { autosave(); e.preventDefault(); } });
 
 // ---------- export ----------
-const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const toPng = (canvas) => new Promise((resolve, reject) =>
-  canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("The picture could not be made."))), "image/png"));
-
-async function exportSequence() {
-  const canvas = m.makeCanvas(project.width, project.height), files = [];
-  for (let f = 0; f < project.frameCount; f++) {
-    $("status").textContent = `Exporting frame ${f + 1} of ${project.frameCount}`;
-    m.renderFrame(canvas.getContext("2d"), project, f);
-    const bytes = new Uint8Array(await (await toPng(canvas)).arrayBuffer());
-    files.push({ name: `frame_${String(f + 1).padStart(4, "0")}.png`, bytes });
-  }
-  download("frames.zip", new Blob(m.makeZip(files), { type: "application/zip" }));
-}
-
-async function exportVideo() {
-  if (!window.MediaRecorder) throw new Error("This browser can't record video. Try Chrome or Edge.");
-  const canvas = m.makeCanvas(project.width, project.height), c = canvas.getContext("2d");
-  const stream = canvas.captureStream();
-  const type = ["video/webm;codecs=vp9", "video/webm"].find((t) => MediaRecorder.isTypeSupported(t));
-  const recorder = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 8e6 });
-  const chunks = [];
-  recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
-  const started = new Promise((r) => { recorder.onstart = r; }), stopped = new Promise((r) => { recorder.onstop = r; });
-  m.renderFrame(c, project, 0, "#ffffff");
-  recorder.start();
-  await started;
-  const length = 1000 / project.fps, begin = performance.now();
-  // Very short animations repeat until the video is at least one second long.
-  const total = project.frameCount * Math.max(1, Math.ceil(project.fps / project.frameCount));
-  for (let i = 0; i < total; i++) {
-    $("status").textContent = `Recording ${i + 1} of ${total}. Keep this tab open.`;
-    m.renderFrame(c, project, i % project.frameCount, "#ffffff");
-    await wait(Math.max(0, begin + (i + 1) * length - performance.now()));
-  }
-  m.renderFrame(c, project, (total - 1) % project.frameCount, "#ffffff");
-  await wait(100);
-  recorder.stop();
-  await stopped;
-  stream.getTracks().forEach((t) => t.stop());
-  if (!chunks.length) throw new Error("Nothing was recorded. Please try again.");
-  download("animation.webm", new Blob(chunks, { type: "video/webm" }));
-}
-
 $("export").addEventListener("change", async (e) => {
   const kind = e.target.value;
   e.target.value = "";
@@ -539,13 +1018,13 @@ $("export").addEventListener("change", async (e) => {
   if (!kind || !ready()) return;
   if (playing) stop();
   busy = true;
+  const progress = (f, total) => { $("status").textContent = `Exporting frame ${f + 1} of ${total}`; };
   try {
-    if (kind === "video") await exportVideo();
-    if (kind === "sequence") await exportSequence();
-    if (kind === "png") {
-      const canvas = m.makeCanvas(project.width, project.height);
-      m.renderFrame(canvas.getContext("2d"), project, frame);
-      download(`frame_${String(frame + 1).padStart(4, "0")}.png`, await toPng(canvas));
+    if (kind === "png") download(`frame_${String(frame + 1).padStart(4, "0")}.png`, await m.framePng(project, frame));
+    else if (kind === "sequence") download("frames.zip", await m.sequenceZip(project, progress));
+    else {
+      const voice = project.audio ? sound.buffer || (await m.decode(project.audio.data)) : null;
+      download("animation." + kind, await m.videoFile(project, kind, voice, progress));
     }
   } catch (err) { alert("Export failed. " + err.message); }
   busy = false;
@@ -560,7 +1039,7 @@ async function start() {
   try {
     const saved = await store("readonly", (s) => s.get("current"));
     const old = saved ? null : localStorage.getItem("bonewire-autosave"); // From the first version.
-    if (saved) project = m.checkProject(saved);
+    if (saved) project = m.checkProject(m.upgrade(saved));
     else if (old) project = m.deserialize(old);
     layerId = project.layers[project.layers.length - 1].id;
     fixSelection();
@@ -572,5 +1051,5 @@ async function start() {
 }
 start();
 // For tests and for looking around in the browser console.
-m.debug = () => ({ project, frame, layerId, playing, busy, saving: saveTimer !== 0 });
+m.debug = () => ({ project, frame, layerId, selected, view, playing, busy, saving: saveTimer !== 0 });
 })();

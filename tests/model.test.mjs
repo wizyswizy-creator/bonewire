@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import "../src/math.js";
 import "../src/model.js";
 import "../src/fill.js";
 import "../src/zip.js";
@@ -81,7 +82,10 @@ test("random edits always leave a valid project, and undo returns every step", (
     const next = [() => m.addItem(p, L, f, stroke()), () => m.newDrawing(p, L, f).project, () => m.newDrawing(p, L, f, { copy: true }).project,
       () => m.setBlank(p, L, f), () => m.changeHold(p, L, f, 1), () => m.changeHold(p, L, f, -1), () => m.deleteDrawing(p, L, f),
       () => m.moveExposure(p, L, f, rnd(p.frameCount)), () => p.layers.length < 5 ? m.addLayer(p, L).project : m.deleteLayer(p, L),
-      () => m.moveLayer(p, L, 1)][rnd(10)]();
+      () => m.moveLayer(p, L, 1), () => m.setParent(p, L, p.layers[rnd(p.layers.length)].id), () => m.toggleKey(p, L, "x", f),
+      () => m.setValues(p, L, f, { x: rnd(100), rotation: rnd(360) }, rnd(2) === 1), () => m.moveKeys(p, L, f, rnd(p.frameCount)),
+      () => m.setValues(p, "camera", f, { zoom: 1 + rnd(3) }, true),
+      () => { const e = m.getLayer(p, L).exposures.filter((x) => x.drawingId); return e.length ? m.substitute(p, L, f, e[rnd(e.length)].drawingId) : p; }][rnd(16)]();
     h.run({ do() { p = next; }, undo() { p = before; } });
     m.checkProject(p); states.push(p);
   }
@@ -95,6 +99,9 @@ test("files: round trip, old format, broken files", () => {
   const [p] = three(); assert.deepEqual(m.deserialize(m.serialize(p)), p);
   const old = { version: 1, width: 960, height: 540, fps: 8, frames: [{ strokes: [{ color: "#ABCDEF", size: 3, points: [{ x: 1, y: 2, pressure: 1 }] }] }, { strokes: [] }] };
   const u = m.deserialize(JSON.stringify(old)); assert.equal(u.frameCount, 2); assert.equal(u.fps, 8);
+  const { values, keys, parent, pivot, z, blend, masked, ...v2 } = p.layers[0], { camera, audio, ...rest } = p;
+  const two = m.deserialize(JSON.stringify({ ...rest, version: 2, layers: [{ ...v2, opacity: 0.5 }] }));
+  assert.equal(two.layers[0].values.opacity, 0.5); assert.deepEqual(two.drawings, p.drawings);
   const item = u.drawings[m.drawingAt(u.layers[0], 0)].items[0]; assert.equal(m.colorOf(u, item.swatchId), "#abcdef");
   for (const bad of ["{}", "null", "nope", JSON.stringify({ ...p, fps: 0 }), JSON.stringify({ ...p, drawings: {} })]) assert.throws(() => m.deserialize(bad));
 });
@@ -109,4 +116,44 @@ test("paint bucket stays inside lines and closes gaps", () => {
   assert(has(0, 5, 5), "leaks through an open gap"); assert(!has(8, 5, 5), "gap closing stops the leak");
   assert(has(8, 19, 19), "corners are still filled");
   assert.equal(m.fillRuns(px, w, h, -1, 5), null);
+});
+
+const near = (a, b) => assert(Math.abs(a - b) < 1e-6, a + " is not " + b);
+test("keyframes", () => {
+  let p = m.setFrameCount(m.createProject(), 21); const L = p.layers[0].id, x = (f) => m.readValue(m.getLayer(p, L), "x", f);
+  p = m.setValues(p, L, 5, { x: 7 }); near(x(0), 7); near(x(20), 7);
+  p = m.setValues(p, L, 10, { x: 107 }, true); near(x(0), 7); near(x(5), 57); near(x(20), 107);
+  p = m.setEase(p, L, 0, "steady"); near(x(1), 17); p = m.setEase(p, L, 0, "hold"); near(x(9), 7);
+  p = m.setValues(p, L, 20, { x: 0 }); assert.deepEqual(m.keyFrames(m.getLayer(p, L)), [0, 10, 20]);
+  p = m.moveKeys(p, L, 10, 20); assert.deepEqual(m.keyFrames(m.getLayer(p, L)), [0, 20]); near(x(20), 107);
+  p = m.toggleKey(m.toggleKey(p, L, "x", 0), L, "x", 20); near(x(3), 107); assert.deepEqual(m.getLayer(p, L).keys, {}); m.checkProject(p);
+});
+test("rig: children follow parents, loops are refused", () => {
+  let p = m.createProject({ width: 200, height: 200 }); const A = p.layers[0].id; const r = m.addLayer(p, A), B = r.layerId;
+  p = m.setParent(r.project, B, A); assert.equal(m.setParent(p, A, B), p); assert.equal(m.setParent(p, A, A), p);
+  p = m.setValues(p, A, 0, { rotation: 90, x: 10 });
+  const q = m.apply(m.viewMatrix(p, m.getLayer(p, B), 0), { x: 150, y: 100 }); near(q.x, 110); near(q.y, 150);
+  assert.equal(m.deleteLayer(p, A).layers[0].parent, null);
+  assert.throws(() => m.checkProject({ ...p, layers: p.layers.map((l) => ({ ...l, parent: l.id === A ? B : A })) }));
+});
+test("camera: far layers move less", () => {
+  let p = m.createProject({ width: 200, height: 200 }); const L = p.layers[0].id;
+  const at = () => m.apply(m.viewMatrix(p, m.getLayer(p, L), 0), { x: 100, y: 100 });
+  p = m.setValues(p, "camera", 0, { x: 50 }); near(at().x, 50); p = m.updateLayer(p, L, { z: 1000 }); near(at().x, 75);
+  p = m.setValues(p, "camera", 0, { zoom: 2 }); near(at().x, 50);
+});
+test("moving items", () => {
+  const f = { type: "fill", swatchId: "s", runs: [] }; for (let y = 0; y < 20; y++) f.runs.push(y, 0, 9);
+  const area = (it) => it.runs.reduce((t, v, i) => t + (i % 3 === 2 ? v - it.runs[i - 1] + 1 : 0), 0);
+  assert.deepEqual(m.itemBounds([m.transformItem(f, [1, 0, 0, 1, 5, -3])]), { x: 5, y: -3, w: 10, h: 20 });
+  assert.equal(area(m.transformItem(f, m.around(5, 10, 90, 1, 1))), 200); assert.equal(area(m.transformItem(f, [2, 0, 0, 2, 0, 0])), 800);
+  assert(Math.abs(area(m.transformItem(f, m.around(5, 10, 30, 1, 1))) - 200) < 12);
+  const t = m.around(3, 4, 40, 2, 0.5, 9, 9), q = m.apply(m.invert(t), m.apply(t, { x: 7, y: 8 })); near(q.x, 7); near(q.y, 8);
+  const s = m.transformItem({ type: "stroke", size: 4, points: [{ x: 1, y: 1, pressure: 0.5 }] }, [2, 0, 0, 2, 0, 0]); assert.deepEqual(s, { type: "stroke", size: 8, points: [{ x: 2, y: 2, pressure: 0.5 }] });
+  assert.equal(m.itemAt([f, s], { x: 2, y: 2 }, 0), 1); assert.equal(m.itemAt([f, s], { x: 9, y: 15 }, 0), 0); assert.equal(m.itemAt([f], { x: 50, y: 5 }, 0), -1);
+});
+test("moving the pivot leaves the picture where it is", () => {
+  let p = m.createProject(); const L = p.layers[0].id; p = m.setValues(p, L, 0, { rotation: 40, scaleX: 2, x: 5 });
+  const at = () => m.apply(m.viewMatrix(p, p.layers[0], 0), { x: 33, y: 44 }), a = at();
+  p = m.movePivot(p, L, 0, { x: 10, y: 20 }); near(at().x, a.x); near(at().y, a.y); m.checkProject(p);
 });

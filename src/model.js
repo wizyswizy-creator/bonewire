@@ -2,10 +2,22 @@
 // Projects are never changed in place: each function returns a new project that
 // shares the unchanged parts. That keeps undo simple and cheap.
 (function () {
+const m = globalThis.Bonewire;
 const DEFAULT_PALETTE = [
   ["Line", "#1b1b1b"], ["Skin", "#f2c29b"], ["Red", "#d64545"], ["Orange", "#ee9a3a"],
   ["Yellow", "#f4d35e"], ["Green", "#4c9f70"], ["Blue", "#3a7bd5"], ["White", "#ffffff"],
 ];
+// Every number that can be animated, with its normal value.
+const LAYER_VALUES = {
+  x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1, opacity: 1,
+  blur: 0, glow: 0, shadow: 0, brightness: 1, saturation: 1, hue: 0,
+};
+const CAMERA_VALUES = { x: 0, y: 0, rotation: 0, zoom: 1 };
+const BLENDS = ["source-over", "multiply", "screen", "lighter", "overlay"];
+const EASES = {
+  smooth: [0.42, 0, 0.58, 1], steady: [0, 0, 1, 1], slowStart: [0.6, 0, 1, 1], slowEnd: [0, 0, 0.4, 1], overshoot: [0.34, 1.56, 0.64, 1],
+};
+const FOCAL = 1000; // A layer at distance 0 appears at its normal size.
 const MISSING_COLOR = "#ff00ff"; // Shows clearly when a palette color was deleted.
 
 function newId() {
@@ -14,15 +26,21 @@ function newId() {
 
 function createProject({ width = 960, height = 540, fps = 12, frameCount = 1 } = {}) {
   return {
-    version: 2, width, height, fps, frameCount,
+    version: 3, width, height, fps, frameCount,
     palette: DEFAULT_PALETTE.map(([name, color]) => ({ id: newId(), name, color })),
     layers: [createLayer("Layer 1")], // First layer is at the back.
+    camera: { values: { ...CAMERA_VALUES }, keys: {} },
+    audio: null,
     drawings: {},
   };
 }
 
 function createLayer(name) {
-  return { id: newId(), name, visible: true, locked: false, opacity: 1, exposures: [] };
+  return {
+    id: newId(), name, visible: true, locked: false, exposures: [],
+    parent: null, pivot: null, z: 0, blend: "source-over", masked: false, // A null pivot means the middle.
+    values: { ...LAYER_VALUES }, keys: {},
+  };
 }
 
 // ---------- reading ----------
@@ -76,6 +94,104 @@ function colorOf(project, swatchId) {
   return s ? s.color : MISSING_COLOR;
 }
 
+// ---------- movement, effects and camera ----------
+// A target is a layer id, or "camera".
+const track = (project, target) => (target === "camera" ? project.camera : getLayer(project, target));
+function updateTrack(project, target, changes) {
+  return target === "camera" ? { ...project, camera: { ...project.camera, ...changes } } : updateLayer(project, target, changes);
+}
+function readValue(thing, name, frame) {
+  const keys = thing.keys[name];
+  return keys && keys.length ? m.valueAt(keys, frame) : thing.values[name];
+}
+const keyAt = (thing, name, frame) => (thing.keys[name] || []).find((k) => k.frame === frame);
+function keyFrames(thing) {
+  return [...new Set(Object.values(thing.keys).flatMap((list) => list.map((k) => k.frame)))].sort((a, b) => a - b);
+}
+function putKey(list, frame, value) {
+  const old = list.find((k) => k.frame === frame);
+  const before = list.filter((k) => k.frame < frame).pop();
+  const key = old ? { ...old, value } : { frame, value, ease: before ? before.ease : EASES.smooth, hold: before ? before.hold : false };
+  return [...list.filter((k) => k.frame !== frame), key].sort((a, b) => a.frame - b.frame);
+}
+// Changes values. A value that already has keyframes gets one here. With animate on,
+// the first change also keeps the old value on frame 1, so the movement has a start.
+function setValues(project, target, frame, changes, animate = false) {
+  const thing = track(project, target), values = { ...thing.values }, keys = { ...thing.keys };
+  for (const [name, value] of Object.entries(changes)) {
+    const list = keys[name] || [];
+    if (list.length) keys[name] = putKey(list, frame, value);
+    else if (animate) keys[name] = putKey(frame > 0 ? putKey([], 0, values[name]) : [], frame, value);
+    else values[name] = value;
+  }
+  return updateTrack(project, target, { values, keys });
+}
+function toggleKey(project, target, name, frame) {
+  const thing = track(project, target), value = readValue(thing, name, frame), keys = { ...thing.keys };
+  if (!keyAt(thing, name, frame)) keys[name] = putKey(keys[name] || [], frame, value);
+  else {
+    keys[name] = keys[name].filter((k) => k.frame !== frame);
+    if (!keys[name].length) { delete keys[name]; return updateTrack(project, target, { keys, values: { ...thing.values, [name]: value } }); }
+  }
+  return updateTrack(project, target, { keys });
+}
+function editKeysAt(project, target, frame, change) {
+  const thing = track(project, target), keys = {};
+  for (const [name, list] of Object.entries(thing.keys)) {
+    keys[name] = list.map((k) => (k.frame === frame ? { ...k, ...change } : k));
+  }
+  return updateTrack(project, target, { keys });
+}
+const setEase = (project, target, frame, name) =>
+  editKeysAt(project, target, frame, name === "hold" ? { hold: true } : { hold: false, ease: EASES[name] });
+function moveKeys(project, target, from, to) {
+  if (from === to) return project;
+  const thing = track(project, target), keys = {};
+  for (const [name, list] of Object.entries(thing.keys)) {
+    const moving = list.find((k) => k.frame === from);
+    keys[name] = moving ? [...list.filter((k) => k !== moving && k.frame !== to), { ...moving, frame: to }].sort((a, b) => a.frame - b.frame) : list;
+  }
+  return updateTrack(project, target, { keys });
+}
+
+const pivotOf = (project, layer) => layer.pivot || { x: project.width / 2, y: project.height / 2 };
+function localMatrix(project, layer, frame) {
+  const v = (n) => readValue(layer, n, frame), p = pivotOf(project, layer);
+  const safe = (n) => (Math.abs(n) < 0.001 ? 0.001 : n); // Zero size could never be undone by dragging.
+  return m.around(p.x, p.y, v("rotation"), safe(v("scaleX")), safe(v("scaleY")), v("x"), v("y"));
+}
+// Moves the point a layer turns around, without moving the picture on this frame.
+function movePivot(project, layerId, frame, to) {
+  const layer = getLayer(project, layerId), old = pivotOf(project, layer), l = localMatrix(project, layer, frame);
+  const shiftBy = (d, a, b) => old[d] - to[d] - (a * (old.x - to.x) + b * (old.y - to.y));
+  const by = { x: shiftBy("x", l[0], l[2]), y: shiftBy("y", l[1], l[3]) }, values = { ...layer.values }, keys = { ...layer.keys };
+  for (const n of ["x", "y"]) {
+    values[n] += by[n];
+    if (keys[n]) keys[n] = keys[n].map((k) => ({ ...k, value: k.value + by[n] }));
+  }
+  return updateLayer(project, layerId, { pivot: { x: to.x, y: to.y }, values, keys });
+}
+// A layer's own movement combined with its parent's, and its parent's parent's.
+function worldMatrix(project, layer, frame) {
+  const own = localMatrix(project, layer, frame), parent = layer.parent && getLayer(project, layer.parent);
+  return parent ? m.multiply(worldMatrix(project, parent, frame), own) : own;
+}
+// Far layers look smaller and move less when the camera moves.
+function cameraMatrix(project, layer, frame) {
+  const v = (n) => readValue(project.camera, n, frame), cx = project.width / 2, cy = project.height / 2;
+  const s = (Math.max(0.01, v("zoom")) * FOCAL) / Math.max(50, FOCAL + layer.z);
+  return m.multiply(m.around(cx, cy, -v("rotation"), s, s), [1, 0, 0, 1, -v("x"), -v("y")]);
+}
+const viewMatrix = (project, layer, frame) => m.multiply(cameraMatrix(project, layer, frame), worldMatrix(project, layer, frame));
+
+function canParent(project, layerId, parentId) {
+  for (let id = parentId; id; id = getLayer(project, id).parent) if (id === layerId) return false;
+  return true;
+}
+function setParent(project, layerId, parentId) {
+  return canParent(project, layerId, parentId) ? updateLayer(project, layerId, { parent: parentId || null }) : project;
+}
+
 // ---------- layers ----------
 function updateLayer(project, layerId, changes) {
   return { ...project, layers: project.layers.map((l) => (l.id === layerId ? { ...l, ...changes } : l)) };
@@ -93,7 +209,8 @@ function addLayer(project, aboveId) {
 
 function deleteLayer(project, layerId) {
   if (project.layers.length <= 1) return project;
-  return pruneDrawings({ ...project, layers: project.layers.filter((l) => l.id !== layerId) });
+  const layers = project.layers.filter((l) => l.id !== layerId).map((l) => (l.parent === layerId ? { ...l, parent: null } : l));
+  return pruneDrawings({ ...project, layers });
 }
 
 function moveLayer(project, layerId, step) {
@@ -197,6 +314,14 @@ function deleteDrawing(project, layerId, frame) {
   return trimAfter(next, project, layerId, -length);
 }
 
+// Shows another of the layer's drawings from this frame until the next change.
+function substitute(project, layerId, frame, drawingId) {
+  const layer = getLayer(project, layerId);
+  if (drawingAt(layer, frame) === drawingId) return project;
+  const exposures = [...layer.exposures.filter((e) => e.start !== frame), { start: frame, drawingId }].sort((a, b) => a.start - b.start);
+  return pruneDrawings(updateLayer(project, layerId, { exposures }));
+}
+
 // Moves where a drawing starts. It can't pass the drawings next to it.
 function moveExposure(project, layerId, from, to) {
   const layer = getLayer(project, layerId);
@@ -256,6 +381,13 @@ function deserialize(text) { return checkProject(upgrade(JSON.parse(text))); }
 
 // Turns files from the first version of the app into the current format.
 function upgrade(data) {
+  if (data && data.version === 2 && Array.isArray(data.layers)) {
+    const layers = data.layers.map(({ opacity, ...l }) => {
+      const base = createLayer("");
+      return { ...base, ...l, values: { ...base.values, opacity } };
+    });
+    return { ...data, version: 3, layers, camera: { values: { ...CAMERA_VALUES }, keys: {} }, audio: null };
+  }
   if (!data || !Array.isArray(data.frames) || data.version > 1) return data;
   const project = createProject({ width: data.width, height: data.height, fps: data.fps, frameCount: data.frames.length || 1 });
   const swatches = new Map(project.palette.map((s) => [s.color, s.id]));
@@ -277,10 +409,18 @@ function upgrade(data) {
   return project;
 }
 
+function loopFree(project, layer) {
+  const seen = new Set();
+  for (let l = layer; l; l = l.parent && getLayer(project, l.parent)) {
+    if (seen.has(l.id)) return false;
+    seen.add(l.id);
+  }
+  return true;
+}
 function checkProject(p) {
   const need = (ok, what) => { if (!ok) throw new Error("This is not a valid Bonewire project (" + what + ")"); };
   const num = Number.isFinite;
-  need(p && typeof p === "object" && p.version === 2, "unknown version");
+  need(p && typeof p === "object" && p.version === 3, "unknown version");
   need(p.width >= 1 && p.width <= 8192 && p.height >= 1 && p.height <= 8192, "picture size");
   need(p.fps >= 1 && p.fps <= 120, "frame rate");
   need(Number.isInteger(p.frameCount) && p.frameCount >= 1 && p.frameCount <= 5000, "frame count");
@@ -293,14 +433,31 @@ function checkProject(p) {
       if (it.type === "stroke") {
         need(num(it.size) && Array.isArray(it.points) && it.points.length > 0, "line");
         for (const q of it.points) need(num(q.x) && num(q.y) && num(q.pressure), "point");
+      } else if (it.type === "image") {
+        need(/^data:image\/(png|jpeg|webp|gif);base64,/.test(it.data) && it.w > 0 && it.h > 0, "picture");
+        need(Array.isArray(it.matrix) && it.matrix.length === 6 && it.matrix.every(num), "picture");
       } else {
         need(it.type === "fill" && Array.isArray(it.runs) && it.runs.length % 3 === 0 && it.runs.every(num), "fill");
       }
     }
   }
   need(Array.isArray(p.layers) && p.layers.length > 0, "layers");
+  need(p.audio === null || (typeof p.audio.name === "string" && String(p.audio.data).startsWith("data:")), "sound");
+  const checkTrack = (thing, normal) => {
+    need(thing && thing.values && thing.keys, "movement");
+    for (const name of Object.keys(normal)) need(num(thing.values[name]), "movement");
+    for (const [name, list] of Object.entries(thing.keys)) {
+      need(Object.hasOwn(normal, name) && Array.isArray(list) && list.length > 0, "keyframes");
+      list.forEach((k, i) => need(Number.isInteger(k.frame) && k.frame >= 0 && num(k.value) && (i === 0 || k.frame > list[i - 1].frame) &&
+        Array.isArray(k.ease) && k.ease.length === 4 && k.ease.every(num), "keyframes"));
+    }
+  };
+  checkTrack(p.camera, CAMERA_VALUES);
   for (const l of p.layers) {
-    need(typeof l.id === "string" && num(l.opacity) && Array.isArray(l.exposures), "layer");
+    need(typeof l.id === "string" && num(l.z) && BLENDS.includes(l.blend) && Array.isArray(l.exposures), "layer");
+    checkTrack(l, LAYER_VALUES);
+    need(l.pivot === null || (num(l.pivot.x) && num(l.pivot.y)), "pivot");
+    need(l.parent === null || (getLayer(p, l.parent) && loopFree(p, l)), "parent layers");
     let last = -1;
     for (const e of l.exposures) {
       need(Number.isInteger(e.start) && e.start > last && e.start < p.frameCount, "timing");
@@ -311,10 +468,12 @@ function checkProject(p) {
   return p;
 }
 
-globalThis.Bonewire = {
+Object.assign(m, {
+  LAYER_VALUES, CAMERA_VALUES, BLENDS, EASES, track, readValue, keyAt, keyFrames, setValues, toggleKey, setEase, moveKeys,
+  movePivot, pivotOf, worldMatrix, cameraMatrix, viewMatrix, canParent, setParent, substitute,
   createProject, getLayer, exposureIndexAt, drawingAt, onionDrawings, exposureEnd, frameAtTime, colorOf,
   updateLayer, addLayer, deleteLayer, moveLayer, setItems, addItem, newDrawing, setBlank, changeHold,
   deleteDrawing, moveExposure, setFrameCount, addSwatch, updateSwatch, deleteSwatch,
-  History, serialize, deserialize, checkProject,
-};
+  History, serialize, deserialize, upgrade, checkProject,
+});
 })();
