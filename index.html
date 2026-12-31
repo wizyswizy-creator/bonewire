@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Bonewire</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="lock" role="dialog" aria-modal="true" aria-labelledby="lockTitle">
+    <div class="lock-card">
+      <h1 id="lockTitle">Bonewire</h1>
+      <section id="lockWelcome" hidden>
+        <p>Welcome. Draw your own animations, one frame at a time.</p>
+        <p>You need the access code to continue.</p>
+        <button id="lockNext" class="active">Next</button>
+      </section>
+      <form id="lockCode" hidden>
+        <label for="lockInput">Access code</label>
+        <input id="lockInput" type="password" inputmode="numeric" autocomplete="off" maxlength="20" aria-describedby="lockError" />
+        <p id="lockError" role="alert"></p>
+        <button id="lockSubmit" class="active">Unlock</button>
+      </form>
+      <section id="lockReady" hidden>
+        <p>You're in. A few keys to get started:</p>
+        <ul>
+          <li><b>B</b> brush, <b>E</b> eraser, <b>G</b> paint bucket</li>
+          <li><b>N</b> new drawing</li>
+          <li><b>Space</b> play</li>
+          <li><b>Ctrl+Z</b> undo</li>
+        </ul>
+        <button id="lockStart" class="active">Start animating</button>
+      </section>
+      <p id="lockStep"></p>
+    </div>
+  </div>
+  <header inert>
+    <strong>Bonewire</strong>
+    <button id="newProject">New</button>
+    <button id="open">Open</button>
+    <button id="save" title="Save project (Ctrl+S)">Save</button>
+    <input id="openFile" type="file" accept=".bonewire,.json" hidden />
+    <span class="sep"></span>
+    <button id="undo" title="Undo (Ctrl+Z)">Undo</button>
+    <button id="redo" title="Redo (Ctrl+Y)">Redo</button>
+    <span class="sep"></span>
+    <label>Export
+      <select id="export">
+        <option value="">Choose…</option>
+        <option value="video">Video (WebM)</option>
+        <option value="sequence">All frames (PNG in a zip)</option>
+        <option value="png">This frame (PNG)</option>
+      </select>
+    </label>
+    <span id="status" role="status"></span>
+  </header>
+
+  <aside id="tools" inert>
+    <button data-tool="brush" title="Brush (B)">Brush</button>
+    <button data-tool="eraser" title="Eraser (E): removes whole lines. Click a filled area to remove it.">Eraser</button>
+    <button data-tool="fill" title="Paint bucket (G): fills an area, or recolors a line">Fill</button>
+    <label>Size <output id="sizeOut"></output><input id="size" type="range" min="1" max="60" value="6" /></label>
+    <label>Smoothing <output id="smoothOut"></output><input id="smooth" type="range" min="0" max="90" value="40" /></label>
+    <label title="Openings in your lines up to about this size are treated as closed">Close gaps <output id="gapOut"></output><input id="gap" type="range" min="0" max="30" value="6" /></label>
+  </aside>
+
+  <main id="stageWrap" inert><canvas id="stage"></canvas></main>
+
+  <aside id="side" inert>
+    <h2>Colors</h2>
+    <div id="palette"></div>
+    <div class="row">
+      <input id="swatchColor" type="color" title="Change this color everywhere it is used" />
+      <input id="swatchName" type="text" maxlength="40" aria-label="Color name" />
+    </div>
+    <div class="row"><button id="addSwatch">Add color</button><button id="deleteSwatch">Delete</button></div>
+    <h2>Onion skin</h2>
+    <label class="check"><input id="onion" type="checkbox" checked /> Show (O)</label>
+    <div class="row">
+      <label>Before <input id="onionBefore" type="number" min="0" max="5" value="1" /></label>
+      <label>After <input id="onionAfter" type="number" min="0" max="5" value="1" /></label>
+    </div>
+    <h2>Layer</h2>
+    <label>Name <input id="layerName" type="text" maxlength="40" /></label>
+    <label>Opacity <output id="opacityOut"></output><input id="opacity" type="range" min="0" max="100" /></label>
+  </aside>
+
+  <footer inert>
+    <div class="bar">
+      <button id="prev" title="Previous frame (,)">◀</button>
+      <button id="play" title="Play or pause (Space)">Play</button>
+      <button id="next" title="Next frame (.)">▶</button>
+      <span class="sep"></span>
+      <button id="newDrawing" title="New drawing (N)">New drawing</button>
+      <button id="duplicate" title="Copy this drawing to a new one (D)">Duplicate</button>
+      <button id="blank" title="Show nothing on this layer from here">Blank</button>
+      <button id="deleteDrawing" title="Delete this drawing and close the gap">Delete</button>
+      <span class="sep"></span>
+      <button id="holdLess" title="Hold one frame less (-)">Hold −</button>
+      <button id="holdMore" title="Hold one frame more (+)">Hold +</button>
+      <span class="sep"></span>
+      <label>FPS <input id="fps" type="number" min="1" max="60" /></label>
+      <label>Frames <input id="frameCount" type="number" min="1" max="5000" /></label>
+    </div>
+    <div id="timeline">
+      <div id="layerPane">
+        <div class="layer-tools">
+          <button id="addLayer" title="Add a layer">+</button>
+          <button id="layerUp" title="Move layer up">▲</button>
+          <button id="layerDown" title="Move layer down">▼</button>
+          <button id="deleteLayer" title="Delete layer">✕</button>
+        </div>
+        <div id="layerClip"><div id="layerList"></div></div>
+      </div>
+      <div id="gridScroll"><div id="gridSpace"><canvas id="grid"></canvas></div></div>
+    </div>
+  </footer>
+
+  <script src="src/model.js"></script>
+  <script src="src/fill.js"></script>
+  <script src="src/zip.js"></script>
+  <script src="src/render.js"></script>
+  <script src="src/timeline.js"></script>
+  <script src="src/lock.js"></script>
+  <script src="src/app.js"></script>
+</body>
+</html>

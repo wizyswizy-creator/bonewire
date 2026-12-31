@@ -1,0 +1,45 @@
+{
+  "name": "bonewire",
+  "productName": "Bonewire",
+  "version": "0.3.0",
+  "description": "A frame-by-frame animation app",
+  "author": "Bonewire",
+  "private": true,
+  "type": "module",
+  "main": "desktop/main.js",
+  "scripts": {
+    "test": "node --test tests/model.test.mjs",
+    "start": "electron .",
+    "dist": "electron-builder --win nsis --x64 --publish never"
+  },
+  "build": {
+    "appId": "com.bonewire.app",
+    "productName": "Bonewire",
+    "files": [
+      "index.html",
+      "style.css",
+      "src/**",
+      "desktop/**"
+    ],
+    "electronLanguages": [
+      "en-US"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "runAfterFinish": true,
+      "artifactName": "Bonewire-Setup.${ext}",
+      "differentialPackage": false
+    },
+    "publish": null
+  },
+  "devDependencies": {
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.0"
+  }
+}
