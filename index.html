@@ -12,7 +12,7 @@
     <div><button id="introMute" class="pill">Mute</button><button id="introSkip" class="pill">Skip</button></div>
   </dialog>
   <dialog id="support" aria-labelledby="supportBig">
-    <canvas id="supportPicture" width="380" height="331" role="img" aria-label="The Bonewire character"></canvas>
+    <i class="startart" role="img" aria-label="The Bonewire character"></i>
     <div><img src="assets/bonewire-logo.png" alt="Bonewire. Animation made easy." />
       <p id="supportBig">I'M MAKING A CARTOON TOO, WITH THE SAME SOFTWARE</p>
       <p><b>This is free software made by Lucas.</b> If you want to support us, join the Discord.</p>
@@ -21,11 +21,11 @@
       <p class="hint">discord.gg/u6pTvrWpt opens in your browser. Discord is for people aged 13 and up.</p></div>
   </dialog>
   <div id="lock" role="dialog" aria-modal="true" aria-labelledby="lockTitle">
-    <div class="lock-card">
+    <div class="lock-card"><i class="startart" aria-hidden="true"></i><div>
       <h1 id="lockTitle"><img src="assets/bonewire-logo.png" alt="Bonewire. Animation made easy." /></h1>
       <section id="lockWelcome" hidden>
         <p>Welcome. Draw your own animations, one frame at a time.</p>
-        <p>You need the access code to continue.</p>
+        <p>You need the access code to continue. It is a different one from the setup code. Sorry for all the passwords: they keep Bonewire with the people who need it.</p>
         <button id="lockNext" class="active">Next</button>
       </section>
       <form id="lockCode" hidden>
@@ -46,7 +46,7 @@
         <button id="lockStart" class="active">Start animating</button>
       </section>
       <p id="lockStep"></p>
-    </div>
+    </div></div>
   </div>
   <div id="app" inert>
 
@@ -423,7 +423,7 @@
         <div class="actions one"><button id="deleteAll">Delete all my Bonewire data…</button></div>
       </section>
     </dialog>
-    <div id="menu" class="menu down" popover><button id="newProject">New animation…</button><button id="openHome">My animations…</button><button id="open">Open a file…</button><button data-do="click:save">Save to a file<kbd>Ctrl+S</kbd></button><button id="openVersions">Versions…</button><hr /><button id="addPicture" title="Puts a picture on this layer">Import a picture…</button><button id="openProjectSettings">Project settings…</button></div>
+    <div id="menu" class="menu down" popover><button id="newProject">New animation…</button><button id="openHome">My animations…</button><button id="openExamples">Example animations…</button><button id="open">Open a file…</button><button data-do="click:save">Save to a file<kbd>Ctrl+S</kbd></button><button id="openVersions">Versions…</button><hr /><button id="addPicture" title="Puts a picture on this layer">Import a picture…</button><button id="openProjectSettings">Project settings…</button></div>
     <div id="menuEdit" class="menu down" popover><button data-do="undo">Undo<kbd>Ctrl+Z</kbd></button><button data-do="redo">Redo<kbd>Ctrl+Y</kbd></button><hr /><button data-do="cut">Cut<kbd>Ctrl+X</kbd></button><button data-do="copy">Copy<kbd>Ctrl+C</kbd></button><button data-do="paste">Paste<kbd>Ctrl+V</kbd></button><button data-do="all">Select all<kbd>Ctrl+A</kbd></button><button data-do="click:deleteSelection">Delete<kbd>Del</kbd></button></div>
     <div id="menuView" class="menu down" popover><button data-do="key:f">Preview Mode<kbd>F</kbd></button><button data-do="key:k">Shadow Puppet Mode<kbd>K</kbd></button><button id="shadowOptions">Shadow Puppet options…</button><hr /><button data-do="key:o">Onion skin<kbd>O</kbd></button><button data-do="key:x">Flip the view<kbd>X</kbd></button><button data-do="turn:15">Turn the view right<kbd>Shift+.</kbd></button><button data-do="turn:-15">Turn the view left<kbd>Shift+,</kbd></button><button data-do="key:0">Fit to the window<kbd>0</kbd></button><hr /><button data-do="guides">Mirror and guides…</button><button id="safeAreas">Safe areas</button><button id="openBoard">Reference board</button></div>
     <div id="menuDrawing" class="menu down" popover><button data-do="key:b">Brush<kbd>B</kbd></button><button data-do="key:e">Eraser<kbd>E</kbd></button><button data-do="key:g">Paint bucket<kbd>G</kbd></button><button data-do="key:q">Lasso<kbd>Q</kbd></button><button data-do="key:i">Pick a color<kbd>I</kbd></button><hr /><button data-do="click:makeBrush">Make a brush…</button><button data-do="click:testBrush">Test pad…</button><button data-do="click:joinLines">Join the selected lines</button></div>

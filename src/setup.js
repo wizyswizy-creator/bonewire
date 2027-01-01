@@ -211,9 +211,10 @@ function firstTime() {
     const draw = () => {
       if (answers.workspace === null && asks[i][1] === "workspace") answers.workspace = answers.level === "new" ? "beginner" : "professional";
       const [title, key, options] = asks[i], last = i === asks.length - 1;
-      welcomeBox.replaceChildren(el("p", { class: "lead", text: "WELCOME TO BONEWIRE" }), i === 0 && el("p", { text: "Let's get your animation studio ready. Bonewire doesn't collect your data, and we never sell it." }) || "", el("h2", { text: title }), pickRow("welcomePicks", options, answers[key], (v) => { answers[key] = v; draw(); }),
+      welcomeBox.classList.add("startpage");
+      welcomeBox.replaceChildren(el("i", { class: "startart", ariaHidden: "true" }), el("div", {}, el("p", { class: "lead", text: "WELCOME TO BONEWIRE" }), i === 0 && el("p", { text: "Let's get your animation studio ready. Bonewire doesn't collect your data, and we never sell it." }) || "", el("h2", { text: title }), pickRow("welcomePicks", options, answers[key], (v) => { answers[key] = v; draw(); }),
         key === "workspace" ? el("p", { class: "hint", text: "You can switch at any time with the button at the top. Your animation stays the same." }) : "",
-        el("div", { class: "choices" }, button("Skip", () => { welcomeBox.dataset.done = "skip"; welcomeBox.close(); }, { id: "welcomeSkip", class: "pill" }), i > 0 && button("Back", () => { i--; draw(); }, { id: "welcomeBack", class: "pill" }), button(last ? "Start" : "Next", () => { if (last) { welcomeBox.dataset.done = "yes"; welcomeBox.close(); } else { i++; draw(); } }, { id: "welcomeNext", class: "pill main" })));
+        el("div", { class: "choices" }, button("Skip", () => { welcomeBox.dataset.done = "skip"; welcomeBox.close(); }, { id: "welcomeSkip", class: "pill" }), i > 0 && button("Back", () => { i--; draw(); }, { id: "welcomeBack", class: "pill" }), button(last ? "Start" : "Next", () => { if (last) { welcomeBox.dataset.done = "yes"; welcomeBox.close(); } else { i++; draw(); } }, { id: "welcomeNext", class: "pill main" }))));
     };
     delete welcomeBox.dataset.done;
     welcomeBox.addEventListener("close", async () => {

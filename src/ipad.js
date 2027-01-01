@@ -9,7 +9,7 @@ function createIpad({ getView, apply, askAtStart, setAskAtStart }) {
   const box = $("ipad"), queue = [], done = new Map(); // done: id -> answer, so a line sent twice is added once.
   let info = null, asking = null, connected = false, timer = 0, working = 0;
   const go = (step) => { for (const s of STEPS) $("ipad" + s).hidden = s !== step; };
-  const open = (step) => { go(step); if (!box.open) box.showModal(); };
+  const open = (step, start = false) => { box.classList.toggle("startpage", start); go(step); if (!box.open) box.showModal(); };
   const close = () => box.close();
   const light = () => { $("ipadLight").hidden = !info; $("ipadLight").classList.toggle("on", connected); $("ipadLight").textContent = connected ? "iPad connected" : "iPad waiting"; };
 
@@ -121,7 +121,7 @@ function createIpad({ getView, apply, askAtStart, setAskAtStart }) {
     changed,
     isOpen: () => box.open,
     // Asks once each time Bonewire opens. In a web browser there is nothing to connect to.
-    start() { if (desktop && askAtStart()) { $("ipadNever").checked = false; open("Ask"); } },
+    start() { if (desktop && askAtStart()) { $("ipadNever").checked = false; open("Ask", true); } },
   };
 }
 m.createIpad = createIpad;

@@ -49,3 +49,16 @@ async function showVersions() {
 document.getElementById("openHome").addEventListener("click", () => { if (app.ready()) m.openHome(); });
 document.getElementById("openVersions").addEventListener("click", async () => { if (app.ready()) { if (app.playing) app.stop(); await showVersions(); versions.showModal(); } });
 })();
+// The examples that Setup installs. They open as a copy, so the originals never change.
+(function () {
+const m = globalThis.Bonewire, { el, button } = m, app = m.app, files = globalThis.bonewireFiles, box = m.dialog("examples", "Example animations", "small");
+const ABOUT = { "Bouncing ball": "Drawings that squash and stretch", "Waving arm": "Attached parts and keyframes", "Night walk": "A walk with a camera and far layers" };
+document.getElementById("openExamples").addEventListener("click", async () => {
+  if (!app.ready()) return;
+  const names = files ? await files.examples() : [];
+  box.replaceChildren(el("div", { class: "window-head" }, el("h2", { text: "Example animations" }), button("Close", () => box.close(), { id: "examplesClose", class: "pill" })),
+    el("p", { class: "hint", text: names.length ? "Open one, press Space, and take it apart to see how it works. It opens as your own copy." : "The examples come with the Windows program. Run Bonewire-Setup.exe again if they are missing." }),
+    el("div", { class: "list" }, names.map((n) => el("div", { class: "line" }, el("div", {}, el("b", { text: n }), el("span", { class: "hint", text: ABOUT[n] || "" })), button("Open", async () => { const text = await files.example(n); box.close(); if (text) app.openText(text); }, { class: "pill main" })))));
+  box.showModal();
+});
+})();

@@ -12,6 +12,8 @@ contextBridge.exposeInMainWorld("bonewireTokens", {
   redeem: (code) => ipcRenderer.invoke("tokens-redeem", String(code).slice(0, 100)),
 });
 contextBridge.exposeInMainWorld("bonewireFiles", {
+  examples: () => ipcRenderer.invoke("examples-list"),
+  example: (name) => ipcRenderer.invoke("examples-open", String(name)),
   site: () => ipcRenderer.invoke("open-site"),
   discord: () => ipcRenderer.invoke("open-discord"),
   given: () => ipcRenderer.invoke("file-given"),

@@ -2,7 +2,7 @@
 import { app, BrowserWindow, Menu, session, ipcMain, safeStorage, shell, net } from "electron";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { readFileSync, rmSync, statSync } from "node:fs";
+import { readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { createIpadServer } from "./ipad-server.js";
 import { createTokens, createStore } from "./tokens.js";
 
@@ -31,6 +31,10 @@ function givenFile(args) {
   const file = args.slice(1).filter((a) => /\.bonewire$/i.test(a)).pop();
   try { return file && statSync(file).size < 400e6 ? { name: path.basename(file), text: readFileSync(file, "utf8") } : null; } catch { return null; }
 }
+// The example animations that Setup installs next to the program.
+const examples = path.join(app.isPackaged ? path.dirname(process.execPath) : root, "examples");
+ipcMain.handle("examples-list", (e) => { try { return ours(e) ? readdirSync(examples).filter((f) => f.endsWith(".bonewire")).map((f) => f.slice(0, -9)).sort() : []; } catch { return []; } });
+ipcMain.handle("examples-open", (e, name) => (ours(e) && typeof name === "string" && /^[\w ]{1,60}$/.test(name) ? readFileSync(path.join(examples, name + ".bonewire"), "utf8") : null));
 let given = givenFile(process.argv);
 // Opens only when the button is clicked.
 ipcMain.handle("open-discord", (e) => (ours(e) ? shell.openExternal("https://discord.gg/u6pTvrWpt") : null));

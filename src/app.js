@@ -1680,7 +1680,7 @@ m.app = {
   settings, layer, drawingId, ready, edit, commit, refresh, warn, goTo, pick, setTool, play, stop, actions, history, replaceProject, keepCurrent, autosave, download, fileName, hasArt, changeSetting, sampleLine,
   useBrush, showPresets, brushParts, drawStage, placeStage, select, readFile, chooseFile, timeline,
   onRefresh: (fn) => hooks.push(fn), pickPreset(name) { const p = presets.find((x) => x[0] === name); if (p) useBrush(p[1], p[2], p[3]); }, brushName: () => brush, view,
-  leave() { leaving = true; clearTimeout(saveTimer); saveTimer = 0; }, // Nothing is saved after this.
+  openText, leave() { leaving = true; clearTimeout(saveTimer); saveTimer = 0; }, // Nothing is saved after this.
   setWatching(on, rate = 1) {
     if (on) beforeWatch = { ...view }; else if (beforeWatch) Object.assign(view, beforeWatch);
     if (on) Object.assign(view, { zoom: 1, x: 0, y: 0, flip: false, turn: 0 });

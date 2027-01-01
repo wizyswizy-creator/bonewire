@@ -39,8 +39,7 @@ async function playIntro({ again = false, off = false } = {}) {
 // Five seconds about who makes Bonewire. Continue ends it early, and it never comes back during work.
 const DISCORD = "https://discord.gg/u6pTvrWpt";
 async function showSupport(seconds = 5) {
-  const box = $("support"), film = new Image(), c = $("supportPicture").getContext("2d");
-  film.src = "assets/film.webp"; await film.decode().then(() => c.drawImage(film, 2 * W, 0, W, H, 0, 0, W, H)).catch(() => {});
+  const box = $("support");
   box.showModal(); $("supportGo").focus();
   await new Promise((done) => {
     let left = seconds;

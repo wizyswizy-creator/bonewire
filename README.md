@@ -12,7 +12,7 @@ This is the original and the only official download. It is version 0.9.0, about 
 1. Click the download link above and open **Bonewire-Setup.exe**.
 2. Windows may say "Windows protected your PC", because Bonewire is new and not signed yet. If you downloaded it from this page, click **More info**, then **Run anyway**.
 3. Follow the steps in Setup. It needs no administrator.
-4. Bonewire asks for an access code the first time. Ask for it in [the Discord](https://discord.gg/u6pTvrWpt).
+4. There are two different codes: Setup asks for a **setup code**, and Bonewire asks for an **access code**. Sorry for all the passwords. Ask for both in [the Discord](https://discord.gg/u6pTvrWpt).
 
 You don't need the green "Code" button. That is only for people who want to work on the program.
 
@@ -29,6 +29,7 @@ You don't need the green "Code" button. That is only for people who want to work
 - Keep size: scales a layer up so it looks the same size at its distance
 - Frame pictures: a row of small pictures of every frame above the timeline; click one to go there
 - iPad Connect: draw on an iPad with an Apple Pencil over your home Wi-Fi (Windows program only)
+- Example animations you can open and take apart (File menu)
 - Workspaces, menus and panels you can resize and save
 - Arms that bend, saved movements, mouths from a voice, mirror drawing, guides, moods, trails, shadows and a reference board
 - Opening film: plays each time it opens; Settings, General turns it off

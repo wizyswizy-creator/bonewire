@@ -4,6 +4,9 @@
 !include WinMessages.nsh
 !include FileFunc.nsh
 !include FileAssociation.nsh
+!ifndef BUILD_UNINSTALLER
+  !include StrContains.nsh
+!endif
 !define MUI_BGCOLOR "080808" ; The Bonewire look: white on black.
 !define MUI_TEXTCOLOR "F4F4F4"
 !include "${BUILD_RESOURCES_DIR}\checks.nsh" ; Made by after-pack.cjs
@@ -22,6 +25,47 @@
   Var boxStart
   Var boxFiles
   Var boxBackup
+  Var boxFolder
+  Var strip
+  Var codeText
+  Var codeGood
+  Var codeTries
+  Var codeBox
+  Var codeSay
+  Var featBar
+  Var featSay
+  Var featAt
+  Function codeCheck ; Sets $codeGood. Only a slow fingerprint of the code is kept here, never the code.
+    Push $0
+    Push $1
+    Push $2
+    Push $3
+    Push $4
+    StrCpy $codeGood 0
+    StrLen $4 $codeText
+    System::Call 'bcrypt::BCryptOpenAlgorithmProvider(*p .r1, w "SHA256", p 0, i 8) i .r0'
+    System::Alloc 32
+    Pop $2
+    System::Call 'bcrypt::BCryptDeriveKeyPBKDF2(p r1, m "$codeText", i r4, m "bonewire-setup-v1", i 17, l 200000, p r2, i 32, i 0) i .r0'
+    StrCpy $3 ""
+    ${ForEach} $4 0 31 + 1
+      IntOp $1 $2 + $4
+      System::Call '*$1(&i1 .r1)'
+      IntOp $1 $1 & 0xFF
+      IntFmt $1 "%02x" $1
+      StrCpy $3 "$3$1"
+    ${Next}
+    System::Free $2
+    ${if} $0 == 0
+    ${andIf} $3 == "84ca80784ab3fcce8555e657967a717fdff94222d11dbc0d602a88ff17e5d897"
+      StrCpy $codeGood 1
+    ${endif}
+    Pop $4
+    Pop $3
+    Pop $2
+    Pop $1
+    Pop $0
+  FunctionEnd
 !endif
 ; The usual choices. A silent install (/S) uses them too.
 !macro customInit
@@ -29,6 +73,19 @@
   StrCpy $wantStart 1
   StrCpy $wantFiles 1
   StrCpy $wantBackup 1
+  StrCpy $codeTries 0
+  ; Without windows there is nobody to ask, so the code comes along: /S /CODE=...
+  ${if} ${Silent}
+  ${andIfNot} ${isUpdated}
+    ${GetParameters} $0
+    ClearErrors
+    ${GetOptions} $0 "/CODE=" $codeText
+    Call codeCheck
+    ${if} $codeGood != 1
+      SetErrorLevel 2
+      Quit
+    ${endif}
+  ${endif}
   ReadRegStr $pcOld HKCU "${UNINSTALL_REGISTRY_KEY}" "DisplayVersion"
 !macroend
 !define DATA_FOLDER "$APPDATA\${PRODUCT_NAME}"
@@ -82,6 +139,7 @@
   Pop $askPicture
   ${NSD_SetStretchedImage} $askPicture "$PLUGINSDIR\ask.bmp" $askBitmap
   !insertmacro askButtons 0
+  !insertmacro darkWindow
 !macroend
 !macro askEnd YES NO
   ${NSD_CreateButton} 120u 140u 195u 20u "${YES}"
@@ -99,13 +157,16 @@
 !macro pcLine Y NAME VALUE
   ${NSD_CreateLabel} 0 ${Y}u 62u 10u "${NAME}"
   Pop $pcItem
+  SetCtlColors $pcItem "9FA4A9" "141517"
   ${NSD_CreateLabel} 64u ${Y}u 236u 10u "${VALUE}"
   Pop $pcItem
+  SetCtlColors $pcItem "F4F4F4" "141517"
   SendMessage $pcItem ${WM_SETFONT} $pcFont 1
 !macroend
 !macro optBox Y VAR VALUE TEXT
   ${NSD_CreateCheckbox} 0 ${Y}u 300u 12u "${TEXT}"
   Pop ${VAR}
+  !insertmacro dark ${VAR}
   ${if} ${VALUE} == 1
     ${NSD_Check} ${VAR}
   ${endif}
@@ -119,9 +180,60 @@
   Var askTitleFont
   Var askButtonFont
 
+  Page custom codeShow codeLeave
   Page custom askInstall askLeave
   Page custom askOwner askLeave
 
+  ; The setup code. It is a different one from the code that Bonewire asks for later.
+  Function codeShow
+    ${if} $codeGood == 1 ; Back from a later page: it was already right.
+      Abort
+    ${endif}
+    !insertmacro askStart
+    !insertmacro askText 12 18 $askTitleFont "SETUP CODE"
+    !insertmacro askText 36 42 "" "Sorry for all the passwords. We want to keep Bonewire secure, so it goes to the people who need to use it."
+    !insertmacro askText 78 20 "" "Type the setup code. If you don't have it, ask Lucas in the Discord."
+    ${NSD_CreatePassword} 120u 102u 195u 15u ""
+    Pop $codeBox
+    SendMessage $codeBox ${WM_SETFONT} $askTitleFont 1
+    SendMessage $codeBox 0xC5 12 0 ; At most 12 characters
+    ${NSD_CreateLabel} 120u 121u 195u 16u ""
+    Pop $codeSay
+    SetCtlColors $codeSay "FFC445" "080808"
+    ${NSD_CreateButton} 120u 140u 195u 20u "CONTINUE"
+    Pop $askItem
+    SendMessage $askItem ${WM_SETFONT} $askButtonFont 1
+    ${NSD_OnClick} $askItem codeGo
+    ${NSD_CreateButton} 120u 165u 195u 20u "CANCEL"
+    Pop $askItem
+    ${NSD_OnClick} $askItem askNo
+    ${NSD_SetFocus} $codeBox
+    nsDialogs::Show
+    ${NSD_FreeImage} $askBitmap
+  FunctionEnd
+  Function codeGo
+    Pop $0
+    SendMessage $HWNDPARENT 0x408 1 0 ; Next, which asks codeLeave first
+  FunctionEnd
+  ; Every way forward comes through here: the button, Enter, anything. Only the right code goes on.
+  Function codeLeave
+    ${NSD_GetText} $codeBox $codeText
+    Call codeCheck
+    StrCpy $codeText ""
+    ${if} $codeGood == 1
+      Call askLeave
+      Return
+    ${endif}
+    IntOp $codeTries $codeTries + 1
+    ${NSD_SetText} $codeBox ""
+    ${NSD_SetFocus} $codeBox
+    ${NSD_SetText} $codeSay "That code isn't right. Check it and try again."
+    ${if} $codeTries >= 5
+      MessageBox MB_OK|MB_ICONINFORMATION "That was five wrong codes, so Setup closes now. Ask for the code in the Discord, then start Setup again."
+      SendMessage $HWNDPARENT ${WM_COMMAND} 2 0
+    ${endif}
+    Abort ; Stay on this page
+  FunctionEnd
   Function askInstall
     !insertmacro askStart
     !insertmacro askText 12 26 $askTitleFont "WELCOME TO BONEWIRE"
@@ -135,6 +247,20 @@
     !insertmacro askText 72 30 "" "Bonewire Animation System is an animation software project designed to make animation easier and more accessible."
     !insertmacro askText 106 22 "" "Are you sure you want to continue with the installation?"
     !insertmacro askEnd "YES, INSTALL BONEWIRE" "NO, CANCEL INSTALLATION"
+  FunctionEnd
+  ; The standard terms page in the same colors.
+  Function termsShow
+    FindWindow $0 "#32770" "" $HWNDPARENT
+    SetCtlColors $0 "F4F4F4" "141517"
+    !insertmacro darkWindow
+    !insertmacro darkId 1006
+    !insertmacro darkId 1040
+    GetDlgItem $1 $0 1000
+    SendMessage $1 0x443 0 0x0B0A0A ; The background of the text
+    SetCtlColors $1 "F4F4F4" "0A0A0B"
+    System::Call '*(i 92, i 0x40000000, i 0, i 0, i 0, i 0xF4F4F4, &i1 0, &i1 0, &w32 "", &i2 0) p .r2' ; Light letters
+    SendMessage $1 0x444 4 $2
+    System::Free $2
   FunctionEnd
   Function askYes
     Pop $0
@@ -161,6 +287,8 @@
       Abort
     ${endif}
     CreateFont $pcFont "Segoe UI" 9 600
+    SetCtlColors $askPage "F4F4F4" "141517"
+    !insertmacro darkWindow
     ReadRegStr $1 HKLM "SOFTWARE\Microsoft\Windows NT\CurrentVersion" "CurrentBuildNumber"
     ReadRegStr $2 HKLM "SOFTWARE\Microsoft\Windows NT\CurrentVersion" "ProductName"
     ${if} $1 >= 22000 ; Windows 11 still calls itself Windows 10 here.
@@ -203,9 +331,11 @@
     ${endif}
     ${NSD_CreateLabel} 0 76u 300u 18u "$6"
     Pop $pcItem
+    SetCtlColors $pcItem "F4F4F4" "141517"
     SendMessage $pcItem ${WM_SETFONT} $pcFont 1
     ${NSD_CreateLabel} 0 98u 300u 40u "New in ${VERSION}: a whole new studio look with workspaces and menus, arms that bend, movements you can save, mirror drawing, perspective guides, mouths that follow a voice, camera shake, trails and shadows, moods, a reference board, and a pen check."
     Pop $pcItem
+    SetCtlColors $pcItem "F4F4F4" "141517"
     nsDialogs::Show
   FunctionEnd
 
@@ -215,37 +345,135 @@
   !define MUI_FINISHPAGE_LINK_LOCATION "https://discord.gg/u6pTvrWpt"
   !define MUI_FINISHPAGE_LINK_COLOR "FFFFFF"
   !define MUI_FINISHPAGE_RUN_TEXT "Launch Bonewire"
+  !define MUI_LICENSEPAGE_BGCOLOR "0A0A0B"
+  !define MUI_PAGE_CUSTOMFUNCTION_SHOW termsShow ; For the page after this macro: the terms.
 !macroend
 
-; After the folder: what else Setup should do.
+; Plays a film over and over on a page that installs something. Windows' own animation control
+; plays it by itself, so it never slows the installation down.
+!macro film FILE W H ; $0 is the page to put it on.
+  InitPluginsDir
+  File "/oname=$PLUGINSDIR\${FILE}" "${BUILD_RESOURCES_DIR}\${FILE}"
+  System::Call '*(i, i, i, i) p .r2'
+  System::Call 'user32::GetClientRect(p r0, p r2)'
+  System::Call '*$2(i, i, i .r3, i .r4)'
+  System::Free $2
+  IntOp $3 $3 - ${W}
+  IntOp $3 $3 / 2
+  IntOp $4 $4 - ${H} ; At the bottom, under the progress bar
+  System::Call 'comctl32::InitCommonControls()'
+  System::Call 'user32::CreateWindowEx(i 0, t "SysAnimate32", t "", i 0x50000000, i r3, i r4, i ${W}, i ${H}, p r0, p 0, p 0, p 0) p .r5'
+  SendMessage $5 ${ACM_OPENW} 0 "STR:$PLUGINSDIR\${FILE}"
+  SendMessage $5 ${ACM_PLAY} 0xFFFFFFFF 0xFFFF0000 ; Again and again, from the first frame to the last
+!macroend
+; White on black, for one part of a page. Without a theme, boxes and ticks follow the colors too.
+!macro dark ITEM
+  System::Call 'uxtheme::SetWindowTheme(p ${ITEM}, w " ", w " ")'
+  SetCtlColors ${ITEM} "F4F4F4" "141517"
+!macroend
+!macro darkId ID
+  GetDlgItem $1 $0 ${ID}
+  !insertmacro dark $1
+!macroend
+!macro darkWindow ; The strip with the buttons
+  ${if} $strip == ""
+    System::Call '*(i, i, i, i) p .r2'
+    System::Call 'user32::GetClientRect(p $HWNDPARENT, p r2)'
+    System::Call '*$2(i, i, i .r3, i .r4)'
+    System::Free $2
+    ; A dark plate behind everything. It leaves room for what lies on it.
+    System::Call 'user32::CreateWindowEx(i 0, t "STATIC", t "", i 0x54000000, i 0, i 0, i r3, i r4, p $HWNDPARENT, p 0, p 0, p 0) p .r5'
+    SetCtlColors $5 "" "141517"
+    System::Call 'user32::SetWindowPos(p r5, p 1, i 0, i 0, i 0, i 0, i 0x13)'
+    StrCpy $strip $5
+    GetDlgItem $1 $HWNDPARENT 1028
+    SetCtlColors $1 "9A9A9A" "141517"
+    GetDlgItem $1 $HWNDPARENT 1256
+    SetCtlColors $1 "9A9A9A" "141517"
+  ${endif}
+!macroend
+
+
+!macro feat WHEN FILE
+  ${if} $featAt == ${WHEN}
+    SetOutPath "$PLUGINSDIR\examples"
+    File "${BUILD_RESOURCES_DIR}\..\examples\${FILE}.bonewire"
+    ${NSD_SetText} $featSay "Adding the example animation: ${FILE}"
+  ${endif}
+!macroend
+
+; What else Setup should do, and then the two installations.
 !macro customPageAfterChangeDir
-  ; While the files are copied, the Bonewire film plays over and over. Windows' own animation
-  ; control plays it by itself, so it never slows the installation down.
-  Function filmShow
-    InitPluginsDir
-    File "/oname=$PLUGINSDIR\loop.avi" "${BUILD_RESOURCES_DIR}\loop.avi"
+  Page custom optShow optLeave
+
+  ; Installation 1 of 2: the features. They wait next to Setup until the program's folder is ready.
+  Page custom featShow
+  Function featShow
+    ${if} ${isUpdated}
+      Abort
+    ${endif}
+    !insertmacro MUI_HEADER_TEXT "Installation 1 of 2: the features" "The extras come first. Bonewire itself is next, by itself."
+    nsDialogs::Create 1018
+    Pop $askPage
+    ${if} $askPage == error
+      Abort
+    ${endif}
+    SetCtlColors $askPage "F4F4F4" "141517"
+    !insertmacro darkWindow
+    ${NSD_CreateLabel} 0 0 300u 9u "Getting the features ready"
+    Pop $featSay
+    SetCtlColors $featSay "F4F4F4" "141517"
+    ${NSD_CreateProgressBar} 0 11u 300u 9u ""
+    Pop $featBar
+    StrCpy $0 $askPage
+    !insertmacro film "features.avi" 260 172
+    StrCpy $featAt 0
+    GetDlgItem $1 $HWNDPARENT 1
+    EnableWindow $1 0
+    GetDlgItem $1 $HWNDPARENT 3
+    EnableWindow $1 0
+    ${NSD_CreateTimer} featTick 150
+    nsDialogs::Show
+    ${NSD_KillTimer} featTick
+  FunctionEnd
+  Function featTick
+    IntOp $featAt $featAt + 1
+    IntOp $1 $featAt * 100
+    IntOp $1 $1 / 48
+    SendMessage $featBar 0x402 $1 0
+    !insertmacro feat 8 "Bouncing ball"
+    !insertmacro feat 20 "Waving arm"
+    !insertmacro feat 32 "Night walk"
+    ${if} $featAt == 43
+      ${NSD_SetText} $featSay "The features are ready. Now Bonewire itself."
+    ${endif}
+    ${if} $featAt == 50 ; About seven seconds
+      ${NSD_KillTimer} featTick
+      GetDlgItem $1 $HWNDPARENT 1
+      EnableWindow $1 1
+      SendMessage $HWNDPARENT 0x408 1 0
+    ${endif}
+  FunctionEnd
+
+  ; Installation 2 of 2: Bonewire.
+  Function programShow
     FindWindow $0 "#32770" "" $HWNDPARENT
+    SetCtlColors $0 "F4F4F4" "141517"
+    !insertmacro darkWindow
     GetDlgItem $1 $0 1006
-    SendMessage $1 ${WM_SETTEXT} 0 "STR:Installing Bonewire. This takes a minute or two."
-    GetDlgItem $1 $0 1016 ; The list of steps. The line above the bar already shows each step.
+    SetCtlColors $1 "F4F4F4" "141517"
+    GetDlgItem $1 $0 1016 ; The list of steps
     ShowWindow $1 0
     GetDlgItem $1 $0 1027
     ShowWindow $1 0
-    System::Call '*(i, i, i, i) p .r2'
-    System::Call 'user32::GetClientRect(p r0, p r2)'
-    System::Call '*$2(i, i, i .r3, i .r4)'
-    System::Free $2
-    IntOp $3 $3 - 200
-    IntOp $3 $3 / 2
-    IntOp $4 $4 - 174 ; At the bottom, under the progress bar.
-    System::Call 'comctl32::InitCommonControls()'
-    ; Child, visible, plays without its own background.
-    System::Call 'user32::CreateWindowEx(i 0, t "SysAnimate32", t "", i 0x50000000, i r3, i r4, i 200, i 174, p r0, p 0, p 0, p 0) p .r5'
-    SendMessage $5 ${ACM_OPENW} 0 "STR:$PLUGINSDIR\loop.avi"
-    SendMessage $5 ${ACM_PLAY} 0xFFFFFFFF 0xFFFF0000 ; Again and again, from the first frame to the last.
+    !insertmacro film "loop.avi" 200 174
+    FindWindow $0 "#32770" "" $HWNDPARENT
+    GetDlgItem $1 $0 1006
+    SendMessage $1 ${WM_SETTEXT} 0 "STR:Installing Bonewire. This takes a minute or two."
   FunctionEnd
-  Page custom optShow optLeave
-  !define MUI_PAGE_CUSTOMFUNCTION_SHOW filmShow
+  !define MUI_PAGE_CUSTOMFUNCTION_SHOW programShow
+  !define MUI_PAGE_HEADER_TEXT "Installation 2 of 2: Bonewire"
+  !define MUI_PAGE_HEADER_SUBTEXT "Please wait while Bonewire is being installed."
   Function optShow
     ${if} ${isUpdated}
       Abort
@@ -253,23 +481,63 @@
     !insertmacro MUI_HEADER_TEXT "Your choices" "All of these can be changed later in Windows."
     nsDialogs::Create 1018
     Pop $askPage
+    SetCtlColors $askPage "F4F4F4" "141517"
+    !insertmacro darkWindow
     ${if} $askPage == error
       Abort
     ${endif}
-    !insertmacro optBox 0 $boxDesktop $wantDesktop "Put a Bonewire shortcut on the &desktop"
-    !insertmacro optBox 16 $boxStart $wantStart "Add Bonewire to the &Start menu"
-    !insertmacro optBox 32 $boxFiles $wantFiles "&Open .bonewire files with Bonewire when I double-click them"
+    ${NSD_CreateLabel} 0 0 300u 9u "Folder for Bonewire"
+    Pop $pcItem
+    SetCtlColors $pcItem "F4F4F4" "141517"
+    ${NSD_CreateDirRequest} 0 11u 238u 13u "$INSTDIR"
+    Pop $boxFolder
+    !insertmacro dark $boxFolder
+    ${NSD_CreateBrowseButton} 244u 10u 56u 15u "&Browse..."
+    Pop $pcItem
+    ${NSD_OnClick} $pcItem optBrowse
+    !insertmacro optBox 34 $boxDesktop $wantDesktop "Put a Bonewire shortcut on the &desktop"
+    !insertmacro optBox 48 $boxStart $wantStart "Add Bonewire to the &Start menu"
+    !insertmacro optBox 62 $boxFiles $wantFiles "&Open .bonewire files with Bonewire when I double-click them"
     StrCpy $boxBackup ""
     ${if} ${FileExists} "${DATA_FOLDER}\*.*"
-      !insertmacro optBox 48 $boxBackup $wantBackup "Keep a &copy of my animations and settings before updating"
-      ${NSD_CreateLabel} 12u 62u 288u 20u "The copy goes to ${BACKUP_FOLDER} and replaces the copy from last time."
+      !insertmacro optBox 76 $boxBackup $wantBackup "Keep a &copy of my animations and settings before updating"
+      ${NSD_CreateLabel} 12u 88u 288u 18u "The copy goes to ${BACKUP_FOLDER} and replaces the copy from last time."
       Pop $pcItem
+      SetCtlColors $pcItem "9FA4A9" "141517"
     ${endif}
-    ${NSD_CreateLabel} 0 96u 300u 30u "It is installed only for your Windows account and needs no administrator. Your animations are never deleted. Click Install to begin. Until then, you can still cancel."
+    ${NSD_CreateLabel} 0 110u 300u 28u "It is installed only for your Windows account and needs no administrator. Your animations are never deleted. Click Install to begin. Until then, you can still cancel."
     Pop $pcItem
+    SetCtlColors $pcItem "F4F4F4" "141517"
+    GetDlgItem $1 $HWNDPARENT 1
+    SendMessage $1 ${WM_SETTEXT} 0 "STR:&Install"
     nsDialogs::Show
   FunctionEnd
+  Function optBrowse
+    Pop $0
+    ${NSD_GetText} $boxFolder $1
+    nsDialogs::SelectFolderDialog "Choose a folder for Bonewire" "$1"
+    Pop $1
+    ${if} $1 != error
+      ${StrContains} $2 "${APP_FILENAME}" $1
+      ${if} $2 == "" ; Its own folder, so nothing else there is ever touched.
+        StrCpy $1 "$1\${APP_FILENAME}"
+      ${endif}
+      ${NSD_SetText} $boxFolder $1
+    ${endif}
+  FunctionEnd
   Function optLeave
+    ${NSD_GetText} $boxFolder $1
+    ${StrContains} $2 "${APP_FILENAME}" $1
+    ${if} $2 == ""
+      StrCpy $1 "$1\${APP_FILENAME}"
+    ${endif}
+    ClearErrors
+    CreateDirectory "$1"
+    ${if} ${Errors}
+      MessageBox MB_OK|MB_ICONEXCLAMATION "Bonewire can't be put in that folder. Please choose another one."
+      Abort
+    ${endif}
+    StrCpy $INSTDIR $1
     ${NSD_GetState} $boxDesktop $wantDesktop
     ${NSD_GetState} $boxStart $wantStart
     ${NSD_GetState} $boxFiles $wantFiles
@@ -299,6 +567,16 @@
     ${endif}
   ${else}
     DetailPrint "The file check was skipped"
+  ${endif}
+
+  ; The example animations from the first installation.
+  CreateDirectory "$INSTDIR\examples"
+  ${if} ${FileExists} "$PLUGINSDIR\examples\*.bonewire"
+    CopyFiles /SILENT "$PLUGINSDIR\examples\*.bonewire" "$INSTDIR\examples"
+  ${else} ; A silent install has no first page.
+    SetOutPath "$INSTDIR\examples"
+    File "${BUILD_RESOURCES_DIR}\..\examples\*.bonewire"
+    SetOutPath "$INSTDIR"
   ${endif}
 
   ${if} $wantBackup == 1

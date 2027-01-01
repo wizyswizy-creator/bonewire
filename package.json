@@ -24,7 +24,8 @@
       "assets/**",
       "desktop/**",
       "ipad/**",
-      "!assets/bonewire-loop.gif"
+      "!assets/bonewire-loop.gif",
+      "!assets/features-loop.gif"
     ],
     "electronLanguages": [
       "en-US"
@@ -40,7 +41,7 @@
       "runAfterFinish": true,
       "artifactName": "Bonewire-Setup.${ext}",
       "differentialPackage": false,
-      "allowToChangeInstallationDirectory": true,
+      "allowToChangeInstallationDirectory": false,
       "include": "build/installer.nsh",
       "installerSidebar": "build/installerSidebar.bmp",
       "uninstallerSidebar": "build/installerSidebar.bmp",
