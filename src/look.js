@@ -17,6 +17,13 @@ m.applyLook = () => {
   const s = app.settings, theme = Object.hasOwn(TIMELINES, s.theme) ? s.theme : "original", easy = s.workspace === "beginner";
   document.documentElement.dataset.theme = theme;
   Object.assign(m.timelineLook, TIMELINES[theme]);
+  const root = document.documentElement, [r, g, b] = [1, 3, 5].map((i) => parseInt(String(s.accent).slice(i, i + 2), 16));
+  for (const name of ["--accent", "--pill", "--onAccent", "--pillText"]) root.style.removeProperty(name);
+  if (/^#[0-9a-f]{6}$/i.test(s.accent)) { // Dark letters on light colors, light letters on dark ones.
+    const ink = 0.299 * r + 0.587 * g + 0.114 * b > 110 ? "#0a0a0a" : "#ffffff";
+    for (const [name, v] of [["--accent", s.accent], ["--pill", s.accent], ["--onAccent", ink], ["--pillText", ink]]) root.style.setProperty(name, v);
+  }
+  root.dataset.surround = s.surround; root.dataset.text = s.textSize; root.dataset.corners = s.corners;
   document.body.classList.toggle("beginner", easy);
   $("workspace").textContent = easy ? "Beginner" : "Professional";
   for (const [id, plain, simple] of [["newDrawing", "New drawing", "Add frame"], ["duplicate", "Duplicate", "Copy frame"], ["deleteDrawing", "Delete", "Delete frame"], ["holdLess", "Hold −", "Hold shorter"], ["holdMore", "Hold +", "Hold longer"]]) $(id).textContent = easy ? simple : plain;
@@ -25,6 +32,39 @@ m.applyLook = () => {
   app.refresh();
 };
 $("workspace").addEventListener("click", () => { if (app.ready()) app.changeSetting("workspace", app.settings.workspace === "beginner" ? "professional" : "beginner"); });
+
+// ---------- make it yours ----------
+// Shown once when Bonewire starts, and again from Settings. Everything changes while you choose.
+const CHOICES = {
+  theme: ["Theme", [["original", "Black star"], ["neon", "Neon Night"], ["comic", "Comic Bold"], ["sketch", "Clean Sketch"]]],
+  accent: ["Your color", [["", "Theme's own"], ["#e5484d", "Red"], ["#f2a33a", "Orange"], ["#3ecf8e", "Green"], ["#4aa8ff", "Blue"], ["#b18cff", "Purple"], ["#ff7ac6", "Pink"]]],
+  surround: ["Around the picture", [["dark", "Dark"], ["gray", "Gray"], ["light", "Light"]]],
+  textSize: ["Letters", [["normal", "Normal"], ["large", "Large"]]],
+  corners: ["Corners", [["sharp", "Sharp"], ["round", "Round"]]],
+  clicks: ["Do you want click sounds?", [[true, "Yes"], [false, "No"]]],
+  sounds: ["Do you want sound effects?", [["off", "No"], ["soft", "Soft"], ["arcade", "Arcade"], ["comic", "Comic"], ["paper", "Paper"]]],
+  film: ["Play the Bonewire film each time it opens?", [[true, "Yes"], [false, "No"]]],
+  showStrip: ["Frame pictures above the timeline?", [[true, "Yes"], [false, "No"]]],
+  showHome: ["Start with My animations?", [[true, "Yes"], [false, "No"]]],
+};
+const PAGES = [["MAKE IT YOURS", "How should it look?", ["theme", "accent", "surround", "textSize", "corners"]], ["MAKE IT YOURS", "Do you want sounds?", ["clicks", "sounds"]], ["MAKE IT YOURS", "How should it start?", ["film", "showHome", "showStrip"]]];
+const prefsBox = m.dialog("prefs", "Make it yours", "startpage");
+m.openPrefs = () => new Promise((resolve) => {
+  let page = 0;
+  const draw = (focus) => {
+    const [lead, title, keys] = PAGES[page], last = page === PAGES.length - 1;
+    prefsBox.replaceChildren(el("div", { class: "sample", ariaHidden: "true" }, el("i", { class: "sample-top" }, el("b", {}), "File  Edit  View"), el("i", { class: "sample-tools" }, ...[0, 1, 2, 3].map((i) => el("b", { class: i === 1 ? "on" : "" }))), el("i", { class: "sample-stage" }, el("b", {})), el("i", { class: "sample-rows" }, ...[0, 1, 2].map(() => el("b", {})))),
+      el("div", { class: focus ? "still" : "" }, el("p", { class: "lead", text: `${lead}, ${page + 1} OF ${PAGES.length}` }), el("h2", { text: title }),
+        keys.map((k) => el("div", { class: "pref" }, el("span", { text: CHOICES[k][0] }), el("div", { class: "picks", role: "group", ariaLabel: CHOICES[k][0] }, CHOICES[k][1].map(([v, t]) => button(t, () => { app.changeSetting(k, v); draw(`${k}:${v}`); }, { data: { pref: `${k}:${v}` }, class: (app.settings[k] === v ? "active" : "") + (k === "accent" && v ? " dye" : ""), ariaPressed: String(app.settings[k] === v), ...(k === "accent" && v && { style: `--dye:${v}` }) }))))),
+        el("p", { class: "hint", text: "You can change all of this later in Settings, under Look." }),
+        el("div", { class: "choices" }, page === 0 && button("Skip", () => prefsBox.close(), { id: "prefsSkip", class: "pill" }), page > 0 && button("Back", () => { page--; draw(); }, { id: "prefsBack", class: "pill" }), button(last ? "Done" : "Next", () => { if (last) prefsBox.close(); else { page++; draw(); } }, { id: "prefsNext", class: "pill main" }))));
+    const at = focus && [...prefsBox.querySelectorAll("[data-pref]")].find((b) => b.dataset.pref === focus);
+    (at || document.getElementById("prefsNext")).focus();
+  };
+  prefsBox.addEventListener("close", () => { m.store("bonewire-prefs", true); resolve(); }, { once: true });
+  prefsBox.showModal(); draw();
+});
+$("prefsAgain").addEventListener("click", () => { $("settings").close(); m.openPrefs(); });
 
 // ---------- sound effects ----------
 // Made with simple tones, so there are no sound files. Off unless the user chooses a set.

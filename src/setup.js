@@ -232,6 +232,7 @@ function firstTime() {
 }
 // Shown each time Bonewire opens. first is true when nothing was ever made here.
 m.welcome = async (first) => {
+  if (!m.recall("bonewire-prefs", false)) await m.openPrefs();
   if (first && !m.recall("bonewire-welcomed", false)) return firstTime();
   if (app.settings.showHome) await m.openHome();
 };

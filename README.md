@@ -38,7 +38,7 @@ You don't need the green "Code" button. That is only for people who want to work
 - Timing: Set hold for one or many drawings, an exposure sheet, notes, bookmarks, and onion skin up to 10 drawings each way
 - Brushes: glitter, crayon, spray, marker, and a brush maker with a test pad
 - Pose library, colors that belong to a character, and a color picker
-- Click sounds you can turn off
+- Make it yours: themes, your own color, letter size, corners, and click sounds you can turn off
 - Preview Mode, Shadow Puppet Mode, a flipped view, four themes and optional sound effects
 - Beginner and Professional workspaces, and six lessons
 - Finish Line: a list of what may still need work, with a check for fast flashes
