@@ -13,18 +13,20 @@ let selected = []; // Positions of the selected items in the current drawing.
 let clipboard = [];
 let brush = "ink", tip = null, sideTab = "colors", drawer = null, loop = true;
 let sound = { data: null, buffer: null, wave: null, fps: 0 };
-const view = { zoom: 1, x: 0, y: 0, flip: false };
+const view = { zoom: 1, x: 0, y: 0, flip: false, turn: 0 };
 let chosen = []; // Where the drawings picked in the timeline start, for changing several at once.
 let shadow = false, watching = false, speed = 1; // Shadow Puppet Mode, Preview Mode and its speed.
+let step = 1; // In the preview, show every second or third frame only.
 let beforeWatch = null; // The zoom and position to go back to.
 const hooks = []; // Run after every refresh. The other files use these to stay up to date.
 // ---------- settings ----------
 // Kept in this browser only. Changing a setting never changes a drawing.
 const SETTING_DEFAULTS = { autosave: true, showStrip: true, stripWidth: 90, brushSize: 6, gap: 6, smooth: 40, animateDefault: false, onionDefault: true, undoSteps: 200, askIpad: true,
-  workspace: "professional", showHome: true, theme: "original", themeOnion: false, sounds: "off",
+  workspace: "professional", layout: "drawing", sideWidth: 300, footHeight: 200, film: true, safe: false, shadowAll: false, shadowBack: "paper", shadowColor: "#0b0b0b", showHome: true, theme: "original", themeOnion: false, sounds: "off",
+  steady: "average", taperStart: 0, taperEnd: 0, emptyOnly: false, eraserCuts: false, showPath: true, armMode: false,
   onionBefore: 1, onionAfter: 1, onionOpacity: 35, onionPast: "#e0413a", onionNext: "#2f74e0",
 };
-const SETTING_LIMITS = { brushSize: [1, 80], gap: [0, 30], smooth: [0, 90], undoSteps: [10, 500], stripWidth: [40, 200], onionBefore: [0, 10], onionAfter: [0, 10], onionOpacity: [10, 100] };
+const SETTING_LIMITS = { brushSize: [1, 80], gap: [0, 30], smooth: [0, 90], sideWidth: [240, 520], footHeight: [110, 640], undoSteps: [10, 500], stripWidth: [40, 200], taperStart: [0, 100], taperEnd: [0, 100], onionBefore: [0, 10], onionAfter: [0, 10], onionOpacity: [10, 100] };
 function loadSettings() {
   try { return { ...SETTING_DEFAULTS, ...JSON.parse(localStorage.getItem("bonewire-settings") || "{}") }; }
   catch { return { ...SETTING_DEFAULTS }; }
@@ -129,7 +131,12 @@ function family() {
 function drawStage() {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, project.width, project.height);
-  if (shadow && !watching) { ctx.fillStyle = "#f4efe4"; ctx.fillRect(0, 0, project.width, project.height); m.drawShadow(ctx, project, family(), frame, "#111111"); return drawOverlay(); }
+  if (shadow) {
+    // In the preview the whole animation plays as shadows.
+    if (settings.shadowBack === "scene") m.paintBackground(ctx, project, "#ffffff"); else { ctx.fillStyle = "#e9e7e1"; ctx.fillRect(0, 0, project.width, project.height); }
+    m.drawShadow(ctx, project, settings.shadowAll || watching ? project.layers : family(), frame, settings.shadowColor);
+    return drawOverlay();
+  }
   drawBehind(ctx);
   m.drawLayers(ctx, project, project.layers.slice(project.layers.indexOf(layer())), frame);
   drawOverlay();
@@ -376,7 +383,7 @@ function drawBrushPreview() {
   sampleLine($("brushPreview"), brush, size * 2, m.colorOf(project, swatchId), tip);
   [...$("presets").children].forEach((b, i) => b.classList.toggle("active", presets[i][1] === brush && (brush === "custom" ? presets[i][3] === tip : presets[i][2] === size)));
 }
-const TOOL_NAMES = { select: "Select", move: "Rig", brush: "Brush", eraser: "Eraser", fill: "Paint bucket", line: "Line", rect: "Box", ellipse: "Circle", hand: "Hand", pick: "Pick a color" };
+const TOOL_NAMES = { select: "Select", move: "Rig", brush: "Brush", eraser: "Eraser", fill: "Paint bucket", line: "Line", rect: "Box", ellipse: "Circle", hand: "Hand", lasso: "Lasso", zoom: "Zoom", pick: "Pick a color" };
 
 function canMove() {
   if (!ready()) return false;
@@ -495,7 +502,7 @@ function placeStage() {
   shownScale = fit * view.zoom;
   left = (w - project.width * shownScale) / 2 + view.x;
   top = (h - project.height * shownScale) / 2 + view.y;
-  stage.style.transform = view.flip ? "scaleX(-1)" : "";
+  stage.style.transform = `rotate(${view.turn}deg)${view.flip ? " scaleX(-1)" : ""}`;
   Object.assign(stage.style, { left: left + "px", top: top + "px", width: project.width * shownScale + "px", height: project.height * shownScale + "px" });
   overlay.width = w * ratio; overlay.height = h * ratio;
   overlay.style.width = w + "px"; overlay.style.height = h + "px";
@@ -511,7 +518,7 @@ function zoomAt(factor, x = wrap.clientWidth / 2, y = wrap.clientHeight / 2) {
   view.zoom = zoom;
   placeStage();
 }
-function resetView() { Object.assign(view, { zoom: 1, x: 0, y: 0 }); placeStage(); }
+function resetView() { Object.assign(view, { zoom: 1, x: 0, y: 0, turn: 0 }); placeStage(); }
 wrap.addEventListener("wheel", (e) => {
   e.preventDefault();
   const r = wrap.getBoundingClientRect();
@@ -528,7 +535,13 @@ function toStage(e) {
   return { ...toStage0({ x: e.clientX - r.left, y: e.clientY - r.top }), pressure: e.pointerType === "pen" ? e.pressure : 1 };
 }
 const mirrored = (x) => (view.flip ? project.width - x : x); // The view can be flipped to check a drawing.
-const toScreen = (p) => ({ x: mirrored(p.x) * shownScale + left, y: p.y * shownScale + top });
+// Turning the view turns everything around the middle of the picture.
+function turned(p, degrees) {
+  if (!degrees) return p;
+  const cx = left + (project.width * shownScale) / 2, cy = top + (project.height * shownScale) / 2, r = (degrees * Math.PI) / 180, c = Math.cos(r), s = Math.sin(r);
+  return { x: cx + (p.x - cx) * c - (p.y - cy) * s, y: cy + (p.x - cx) * s + (p.y - cy) * c };
+}
+const toScreen = (p) => turned({ x: mirrored(p.x) * shownScale + left, y: p.y * shownScale + top }, view.turn);
 const layerToScreen = (p, matrix = layerMatrix()) => toScreen(m.apply(matrix, p));
 
 // ---------- handles drawn over the picture ----------
@@ -551,11 +564,54 @@ function rigShape() {
   const w = layerMatrix(), a = Math.atan2(w[1], w[0]), at = (turn) => ({ x: p.x + Math.cos(a + turn) * RING, y: p.y + Math.sin(a + turn) * RING });
   return { pivot: p, turn: at(-Math.PI / 2), size: at(Math.PI / 4) };
 }
+// Where the layer's turning point goes, with a dot for each frame and a diamond for each key.
+function motionPath() {
+  const l = layer(), keys = [...new Set(["x", "y"].flatMap((n) => (l.keys[n] || []).map((k) => k.frame)))].sort((a, b) => a - b);
+  if (!settings.showPath || keys.length < 2) return null;
+  const at = (f) => ({ frame: f, ...layerToScreen(m.pivotOf(project, l), m.multiply(m.cameraMatrix(project, l, frame), m.worldMatrix(project, l, f))) });
+  const from = keys[0], to = Math.min(keys[keys.length - 1], from + 600);
+  return { dots: Array.from({ length: to - from + 1 }, (_, i) => at(from + i)), keys: keys.filter((k) => k <= to).map(at) };
+}
+// Perspective lines, the middle lines of a mirror, or a simple grid. They never show in an export.
+function drawGuides() {
+  const g = project.guides, { width: w, height: h } = project, line = (a, b) => { const p = toScreen(a), q = toScreen(b); over.beginPath(); over.moveTo(p.x, p.y); over.lineTo(q.x, q.y); over.stroke(); };
+  const a = toScreen({ x: 0, y: 0 }), b = toScreen({ x: w, y: h });
+  over.save();
+  over.lineWidth = 1;
+  if (g && g.kind !== "off") {
+    over.save(); over.beginPath(); for (const q of [a, toScreen({ x: w, y: 0 }), b, toScreen({ x: 0, y: h })]) over.lineTo(q.x, q.y); over.closePath(); over.clip();
+    over.strokeStyle = "#2f8fd666";
+    if (g.kind === "grid") { const s = Math.max(w, h) / 24; for (let x = w / 2 % s; x < w; x += s) line({ x, y: 0 }, { x, y: h }); for (let y = h / 2 % s; y < h; y += s) line({ x: 0, y }, { x: w, y }); }
+    for (const v of g.points) for (let i = 0; i < 36; i++) { const t = (i * Math.PI) / 18, far = (w + h) * 3; line(v, { x: v.x + Math.cos(t) * far, y: v.y + Math.sin(t) * far }); }
+    if (g.points.length > 1) { over.strokeStyle = "#d6572f99"; line(g.points[0], g.points[1]); }
+    over.restore();
+    if (movingGuides) for (const v of g.points) { const p = toScreen(v); over.beginPath(); over.arc(p.x, p.y, 8, 0, 7); over.fillStyle = "#ff7a59"; over.fill(); over.strokeStyle = "#fff"; over.stroke(); }
+  }
+  if (mirror !== "off") {
+    over.strokeStyle = "#c2387aaa"; over.setLineDash([6, 5]);
+    if (mirror === "side" || mirror === "both") line({ x: w / 2, y: 0 }, { x: w / 2, y: h });
+    if (mirror === "updown" || mirror === "both") line({ x: 0, y: h / 2 }, { x: w, y: h / 2 });
+    const n = Number(mirror) || 0;
+    for (let i = 0; i < n; i++) { const t = (i * 2 * Math.PI) / n - Math.PI / 2; line({ x: w / 2, y: h / 2 }, { x: w / 2 + Math.cos(t) * h, y: h / 2 + Math.sin(t) * h }); }
+  }
+  if (settings.safe) {
+    // What always shows on a screen (5% in), and where words are safe (10% in).
+    over.strokeStyle = "#ffffff99"; over.setLineDash([]);
+    for (const k of [0.05, 0.1]) { over.beginPath(); for (const [x, y] of [[k, k], [1 - k, k], [1 - k, 1 - k], [k, 1 - k]]) { const q = toScreen({ x: x * w, y: y * h }); over.lineTo(q.x, q.y); } over.closePath(); over.lineWidth = 3; over.strokeStyle = "#0008"; over.stroke(); over.lineWidth = 1; over.strokeStyle = "#fff"; over.stroke(); }
+  }
+  over.restore();
+}
+let movingGuides = false;
+function startGuide(p) {
+  const points = project.guides.points, near = points.reduce((b, q, i) => (Math.hypot(q.x - p.x, q.y - p.y) < Math.hypot(points[b].x - p.x, points[b].y - p.y) ? i : b), 0), change = preview();
+  return { move(list) { const q = list[list.length - 1]; change.show({ ...change.original, guides: { ...change.original.guides, points: points.map((v, i) => (i === near ? { x: Math.round(q.x), y: Math.round(q.y) } : v)) } }); }, end: (c) => change.finish(c) };
+}
 function drawOverlay() {
   const ratio = window.devicePixelRatio || 1;
   over.setTransform(ratio, 0, 0, ratio, 0, 0);
   over.clearRect(0, 0, wrap.clientWidth, wrap.clientHeight);
-  if (playing) return;
+  if (playing || watching) return;
+  drawGuides();
   const dot = (p, r, fill) => { over.beginPath(); over.arc(p.x, p.y, r, 0, 7); over.fillStyle = fill; over.fill(); over.stroke(); };
   over.lineWidth = 1.5; over.strokeStyle = "#2f6fd6";
   if (marquee) {
@@ -563,7 +619,7 @@ function drawOverlay() {
     over.beginPath(); marquee.forEach((p, i) => (i ? over.lineTo(p.x, p.y) : over.moveTo(p.x, p.y))); over.closePath(); over.stroke();
     over.setLineDash([]);
   }
-  const s = tool === "select" && selected.length ? selectionShape() : null;
+  const s = (tool === "select" || tool === "lasso") && selected.length ? selectionShape() : null;
   if (s) {
     over.beginPath(); s.corners.forEach((p, i) => (i ? over.lineTo(p.x, p.y) : over.moveTo(p.x, p.y))); over.closePath();
     over.moveTo(s.mid.x, s.mid.y); over.lineTo(s.turn.x, s.turn.y); over.stroke();
@@ -571,7 +627,12 @@ function drawOverlay() {
     dot(s.turn, 5, "#fff");
   }
   if (tool === "move" && !cameraPicked) {
-    const g = rigShape();
+    const g = rigShape(), path = motionPath();
+    if (path) {
+      over.beginPath(); path.dots.forEach((p, i) => (i ? over.lineTo(p.x, p.y) : over.moveTo(p.x, p.y))); over.stroke();
+      for (const p of path.dots) { over.beginPath(); over.arc(p.x, p.y, 2, 0, 7); over.fillStyle = "#fff"; over.fill(); over.stroke(); }
+      for (const k of path.keys) { over.save(); over.translate(k.x, k.y); over.rotate(Math.PI / 4); over.fillStyle = k.frame === frame ? "#ffc445" : "#fff"; over.fillRect(-5, -5, 10, 10); over.strokeRect(-5, -5, 10, 10); over.restore(); }
+    }
     over.beginPath(); over.arc(g.pivot.x, g.pivot.y, RING, 0, 7); over.stroke();
     dot(g.turn, 6, "#ffd479");
     over.fillStyle = "#fff"; over.fillRect(g.size.x - 5, g.size.y - 5, 10, 10); over.strokeRect(g.size.x - 5, g.size.y - 5, 10, 10);
@@ -581,12 +642,14 @@ function drawOverlay() {
 
 // ---------- mouse and pen ----------
 wrap.addEventListener("pointerdown", (e) => {
-  if (e.target.closest("#viewTools, #nudge")) return;
+  if (e.target.closest("#viewTools, #nudge, #board")) return;
   if (!ready()) return;
   if (e.button === 1 || (e.button === 0 && tool === "hand")) { e.preventDefault(); return begin(e, startPan(e)); }
   if (e.button !== 0) return;
+  if (tool === "zoom") { const r = wrap.getBoundingClientRect(); return zoomAt(e.altKey ? 1 / 1.5 : 1.5, e.clientX - r.left, e.clientY - r.top); }
   if (playing) stop();
   const p = toStage(e);
+  if (movingGuides && project.guides && project.guides.points.length) return begin(e, startGuide(p));
   if (tool === "move" && cameraPicked) return begin(e, startCamera(p));
   if (layer().locked) return warn("This layer is locked");
   if (!layer().visible) return warn("This layer is hidden");
@@ -596,7 +659,8 @@ wrap.addEventListener("pointerdown", (e) => {
   if (tool === "pick") return pickColor(p);
   if (tool === "fill") return fillAt(q);
   if (tool === "select") return begin(e, startSelect(q, e));
-  if (tool === "eraser") return begin(e, inLayer(startErase(q)));
+  if (tool === "lasso") return begin(e, startLasso(q));
+  if (tool === "eraser") return begin(e, inLayer(settings.eraserCuts ? startCut(q) : startErase(q)));
   if (tool === "brush") return begin(e, inLayer(startStroke(q)));
   begin(e, inLayer(startShape(q)));
 });
@@ -649,6 +713,24 @@ function liveLayers() {
     ctx.drawImage(front, 0, 0);
   };
 }
+// Mirror drawing. Copies are placed in the picture, even when the layer is moved or turned.
+let mirror = "off";
+const copies = () => m.mirrors(mirror, project.width, project.height);
+const drawCopies = (c, image) => { for (const t of copies()) { c.setTransform(...t); c.drawImage(image, 0, 0); } c.setTransform(1, 0, 0, 1, 0, 0); };
+function addDrawn(item) {
+  const l = layerMatrix(), back = m.invert(l);
+  let next = m.addItem(project, layerId, frame, item);
+  for (const t of copies()) { const copy = m.transformItem(item, m.multiply(back, m.multiply(t, l))); round(copy); next = m.addItem(next, layerId, frame, copy); }
+  commit(next);
+  nudge(1 + copies().length);
+}
+// With guides on, a line follows the direction it started in. Returns the matching function, or null.
+function snapper(from, p, far) {
+  const g = project.guides;
+  if (!g || !g.snap || Math.hypot(p.x - from.x, p.y - from.y) < far) return null;
+  const l = layerMatrix(), back = m.invert(l), a = m.apply(l, from), b = m.apply(l, p), fix = m.guideLine(g, a, { x: b.x - a.x, y: b.y - a.y });
+  return (q) => m.apply(back, fix(m.apply(l, q)));
+}
 const round = (stroke) => { for (const p of stroke.points) for (const k of ["x", "y", "pressure"]) p[k] = Math.round(p[k] * 100) / 100; };
 const newStroke = (points) => ({
   type: "stroke", swatchId, size: Number($("size").value), points,
@@ -659,7 +741,11 @@ function startStroke(first) {
   const stroke = newStroke([first]), color = m.colorOf(project, swatchId), follow = 1 - Number($("smooth").value) / 100;
   const compose = liveLayers(), ink = m.makeCanvas(project.width, project.height), l = ink.getContext("2d");
   l.setTransform(...layerMatrix());
-  const draw = () => compose(undefined, (c) => { c.globalAlpha *= m.seeThrough(brush); c.drawImage(ink, 0, 0); });
+  const draw = () => compose(undefined, (c) => { c.globalAlpha *= m.seeThrough(brush); c.drawImage(ink, 0, 0); drawCopies(c, ink); });
+  // Pull-string: the pen drags the line behind it like something on a short rope.
+  const rope = settings.steady === "string" ? (Number($("smooth").value) / 90) * 60 / m.scaleOf(layerMatrix()) : 0;
+  const guided = !!(project.guides && project.guides.snap);
+  let along = null;
   m.drawStroke(l, stroke, color);
   draw();
   let last = first;
@@ -680,6 +766,18 @@ function startStroke(first) {
     move(points) {
       for (const p of points) {
         const end = stroke.points[stroke.points.length - 1];
+        if (guided) {
+          along ||= snapper(first, p, 12 / m.scaleOf(layerMatrix()));
+          last = p;
+          if (along) add(along(p));
+          continue;
+        }
+        if (rope) {
+          const d = Math.hypot(p.x - end.x, p.y - end.y);
+          if (d > rope) add({ x: p.x - ((p.x - end.x) / d) * rope, y: p.y - ((p.y - end.y) / d) * rope, pressure: p.pressure });
+          last = p;
+          continue;
+        }
         add({ x: end.x + (p.x - end.x) * follow, y: end.y + (p.y - end.y) * follow, pressure: p.pressure });
         last = p;
       }
@@ -689,22 +787,22 @@ function startStroke(first) {
       clearInterval(still);
       if (cancelled) return refresh();
       const end = stroke.points[stroke.points.length - 1];
-      add({ ...last, pressure: last.pressure || end.pressure }); // Finish where the pen lifted.
+      if (!rope) add({ ...(along ? along(last) : last), pressure: last.pressure || end.pressure }); // Finish where the pen lifted.
+      if (settings.taperStart || settings.taperEnd) stroke.points = m.taper(stroke.points, settings.taperStart / 100, settings.taperEnd / 100);
       round(stroke);
-      commit(m.addItem(project, layerId, frame, stroke));
-      nudge();
+      addDrawn(stroke);
     },
   };
 }
 // Says so when a color isn't one of this character's, and offers the closest one that is.
-function nudge() {
+function nudge(count = 1) {
   const l = layer(), close = m.offModel(project, l, swatchId);
   $("nudge").hidden = !close;
   if (!close) return;
-  const used = project.palette.find((s) => s.id === swatchId), id = drawingId(), items = itemsHere(), last = items.length - 1, wrong = swatchId;
+  const used = project.palette.find((s) => s.id === swatchId), id = drawingId(), items = itemsHere(), last = items.length - count, wrong = swatchId;
   $("nudgeText").textContent = `${used.name} isn't one of the colors for "${l.name}".`;
   $("nudgeUse").textContent = "Use " + close.name;
-  $("nudgeUse").onclick = () => { $("nudge").hidden = true; if (ready() && project.drawings[id] && project.drawings[id].items[last] === items[last]) { swatchId = close.id; commit(m.setItems(project, id, project.drawings[id].items.map((it, i) => (i === last ? { ...it, swatchId: close.id } : it)))); } };
+  $("nudgeUse").onclick = () => { $("nudge").hidden = true; if (ready() && project.drawings[id] && project.drawings[id].items[last] === items[last]) { swatchId = close.id; commit(m.setItems(project, id, project.drawings[id].items.map((it, i) => (i >= last && i < last + count ? { ...it, swatchId: close.id } : it)))); } };
   $("nudgeAllow").onclick = () => { $("nudge").hidden = true; const now = m.getLayer(project, l.id); if (ready() && now && now.colors) commit(m.updateLayer(project, l.id, { colors: [...now.colors, wrong] })); };
 }
 $("nudgeClose").addEventListener("click", () => { $("nudge").hidden = true; });
@@ -731,16 +829,34 @@ function startShape(first) {
   let moved = false;
   return {
     move(points, e) {
-      const p = points[points.length - 1];
+      let p = points[points.length - 1];
+      if (kind === "line" && !e.shiftKey) p = (snapper(first, p, 4) || ((q) => q))(p);
       stroke.points = shapePoints(kind, first, p, e.shiftKey);
       moved = Math.hypot(p.x - first.x, p.y - first.y) > 2;
-      compose(undefined, (c) => { c.setTransform(...matrix); m.drawStroke(c, stroke, color); });
+      compose(undefined, (c) => { for (const t of [[1, 0, 0, 1, 0, 0], ...copies()]) { c.setTransform(...m.multiply(t, matrix)); m.drawStroke(c, stroke, color); } });
     },
     end(cancelled) {
       if (cancelled || !moved) return refresh();
       round(stroke);
-      commit(m.addItem(project, layerId, frame, stroke));
+      addDrawn(stroke);
     },
+  };
+}
+
+// Cuts only the piece of a line between two crossings, such as an end that sticks out.
+function startCut(first) {
+  const change = preview(), id = drawingId(), near = Math.max(4, Number($("size").value) / 2);
+  let last = first;
+  const cut = (p) => { const next = id && m.trimAt(project.drawings[id].items, p, near); if (next) change.show(m.setItems(project, id, next)); return !!next; };
+  let done = cut(first);
+  return {
+    move(points) {
+      for (const p of points) {
+        if (Math.hypot(p.x - last.x, p.y - last.y) < near * 2) continue; // One place cuts one piece.
+        last = p; done = cut(p) || done;
+      }
+    },
+    end(cancelled) { change.finish(cancelled); if (!done && !cancelled) warn("Click the part of a line you want to remove"); },
   };
 }
 
@@ -789,6 +905,7 @@ function pickColor(p) {
 }
 function fillAt(p, swatch = swatchId) {
   const id = drawingId(), items = itemsHere();
+  if (settings.emptyOnly && m.itemAt(items, p, 0) !== -1) return warn("Only empty areas is on, so painted places stay as they are");
   const line = items.findLastIndex((it) => it.type === "stroke" && m.touches(it, p, 0));
   if (line !== -1) {
     if (items[line].swatchId === swatch) return;
@@ -830,6 +947,23 @@ function startSelect(p, e) {
   if (hit !== -1) { select([hit]); return startTransform("move", p, hit); }
   select([]);
   return startMarquee(p);
+}
+// Selects everything that lies mostly inside a drawn loop, and goes on with the Select tool.
+function startLasso(first) {
+  const loop = [first], inv = layerMatrix(), back = m.invert(inv);
+  const inside = (p) => { let on = false; for (let i = 0, j = loop.length - 1; i < loop.length; j = i++) { const a = loop[i], b = loop[j]; if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) on = !on; } return on; };
+  return {
+    move(points) { for (const p of points) loop.push(m.apply(back, p)); marquee = loop.map((p) => layerToScreen(p)); drawOverlay(); },
+    end(cancelled) {
+      marquee = null;
+      const hit = cancelled ? [] : itemsHere().flatMap((it, i) => {
+        const b = m.itemBounds([it]), pts = it.type === "stroke" ? it.points : [[0, 0], [1, 0], [1, 1], [0, 1], [0.5, 0.5]].map(([x, y]) => ({ x: b.x + b.w * x, y: b.y + b.h * y }));
+        return pts.filter(inside).length >= pts.length * 0.6 ? [i] : [];
+      });
+      setTool("select"); select(hit);
+      if (!hit.length && !cancelled) warn("Nothing was inside the loop");
+    },
+  };
 }
 function startMarquee(first) {
   const back = m.invert(layerMatrix());
@@ -926,7 +1060,12 @@ function startRig(p) {
   const set = (values) => change.show(m.setValues(change.original, id, frame, values, animate()));
   const last = (points) => points[points.length - 1];
   let move;
-  if (closeTo(screen, g.turn)) {
+  const path = motionPath(), key = path && path.keys.find((k) => k.frame !== frame && closeTo(screen, k, 8));
+  if (key) {
+    // Drags one pose of the movement without leaving this frame.
+    const f = key.frame, up = parent ? m.multiply(cam, m.worldMatrix(project, parent, f)) : cam, inside = m.invert([up[0], up[1], up[2], up[3], 0, 0]), x = m.readValue(l, "x", f), y = m.readValue(l, "y", f);
+    move = (q) => { const d = m.apply(inside, { x: q.x - p.x, y: q.y - p.y }); change.show(m.setValues(change.original, id, f, { x: x + d.x, y: y + d.y }, true)); };
+  } else if (closeTo(screen, g.turn)) {
     move = (q, e) => {
       let turn = ((Math.atan2(q.y - pivot.y, q.x - pivot.x) - Math.atan2(p.y - pivot.y, p.x - pivot.x)) * 180) / Math.PI;
       turn = ((turn + 540) % 360) - 180;
@@ -940,12 +1079,15 @@ function startRig(p) {
   } else if (closeTo(screen, g.pivot)) {
     const inside = m.invert(layerMatrix());
     move = (q) => change.show(m.movePivot(change.original, id, frame, m.apply(inside, { x: q.x, y: q.y })));
+  } else if (settings.armMode && m.canReach(project, l)) {
+    const out = m.invert(cam), grab = m.apply(out, pivot), from = m.apply(out, p);
+    move = (q) => { const to = m.apply(out, { x: q.x, y: q.y }); change.show(m.reach(change.original, id, frame, { x: grab.x + to.x - from.x, y: grab.y + to.y - from.y }, animate())); };
   } else {
     move = (q) => { const d = m.apply(back, { x: q.x - p.x, y: q.y - p.y }); set({ x: read("x") + d.x, y: read("y") + d.y }); };
   }
   return { move: (points, e) => move(last(points), e), end: (cancelled) => change.finish(cancelled) };
 }
-const toStage0 = (screen) => ({ x: mirrored((screen.x - left) / shownScale), y: (screen.y - top) / shownScale });
+function toStage0(screen) { const p = turned(screen, -view.turn); return { x: mirrored((p.x - left) / shownScale), y: (p.y - top) / shownScale }; }
 function startCamera(p) {
   const change = preview(), read = (n) => m.readValue(change.original.camera, n, frame); // Always from where the drag began.
   const still = m.cameraMatrix(project, { z: 0 }, frame), back = m.invert([still[0], still[1], still[2], still[3], 0, 0]);
@@ -964,6 +1106,7 @@ function setTool(name) {
   tool = name;
   wrap.dataset.tool = name;
   if (name !== "select") selected = [];
+  if (name === "zoom") wrap.style.cursor = "zoom-in"; else wrap.style.cursor = "";
   for (const b of document.querySelectorAll("button[data-tool]")) b.classList.toggle("active", b.dataset.tool === name);
   $("toolName").textContent = TOOL_NAMES[name];
   for (const el of document.querySelectorAll("[data-for]")) el.hidden = !el.dataset.for.split(" ").includes(name);
@@ -1178,6 +1321,7 @@ async function play() {
       if (heard) m.playSound(heard, t, length - t);
     }
     frame = m.frameAtTime(t, project.fps, project.frameCount);
+    if (step > 1) frame -= frame % step;
     if (frame !== shown) { shown = frame; drawStage(); showStatus(); m.showWatch(); if (!watching) { timeline.reveal(); timeline.draw(); } }
     playTimer = requestAnimationFrame(tick);
   };
@@ -1192,6 +1336,8 @@ function stop() {
 
 // ---------- keyboard ----------
 window.addEventListener("keydown", (e) => {
+  const menu = e.key === "Escape" && document.querySelector(".menu:popover-open");
+  if (menu) { e.preventDefault(); return menu.hidePopover(); }
   if (document.querySelector("dialog[open]")) return; // Letters go to the settings box, not the tools.
   if (!loaded) return; // Still locked.
   const key = e.key.toLowerCase(), typing = e.target.matches('input[type="text"], input[type="number"], select');
@@ -1217,6 +1363,7 @@ window.addEventListener("keydown", (e) => {
     return;
   }
   const keys = {
+    q: () => setTool("lasso"), z: () => setTool("zoom"), p: () => $("pencilTool").click(), ">": () => m.turnView(15), "<": () => m.turnView(-15),
     "[": () => m.jumpMark(-1), "]": () => m.jumpMark(1), i: () => setTool("pick"), x: () => setView("flip"), k: () => setView("shadow"), f: () => m.watch(), t: () => m.toggleSheet(),
     v: () => setTool("select"), m: () => setTool("move"), b: () => setTool("brush"), e: () => setTool("eraser"), g: () => setTool("fill"),
     l: () => setTool("line"), r: () => setTool("rect"), c: () => setTool("ellipse"), h: () => setTool("hand"),
@@ -1228,6 +1375,8 @@ window.addEventListener("keydown", (e) => {
   };
   if (Object.hasOwn(keys, key)) { e.preventDefault(); keys[key](); }
 });
+m.turnView = (by) => { if (ready()) { view.turn = by ? (view.turn + by + 540) % 360 - 180 : 0; placeStage(); } };
+m.edits = { undo, redo, cut: () => { if (selected.length) { copy(); removeSelected(); } }, copy, paste, all: () => { if (ready() && !cameraPicked) { setTool("select"); select(itemsHere().map((_, i) => i)); } } };
 // Buttons give the keyboard back after a mouse click, so Space always plays.
 document.addEventListener("click", (e) => { if (e.detail && e.target.closest("button")) document.activeElement.blur(); });
 
@@ -1266,11 +1415,20 @@ $("openFile").addEventListener("change", async (e) => {
   const file = e.target.files[0];
   e.target.value = "";
   if (!file) return;
+  openText(await file.text());
+});
+async function openText(text) {
   try {
-    const next = m.deserialize(await file.text());
+    const next = m.deserialize(text);
     await keepCurrent();
     replaceProject({ ...next, id: m.newId() }); // Its own place in the library, next to any earlier copy.
-  } catch (err) { alert("Could not open this file. " + err.message); }
+  } catch (err) { m.ask("This file could not be opened", String(err.message), [["OK", 1, true]]); }
+}
+const files = globalThis.bonewireFiles; // Only in the Windows program: files that were double-clicked.
+if (files) files.onOpen((file) => {
+  if (!loaded || !ready()) return warn("Finish what you are doing, then open the file again");
+  for (const d of document.querySelectorAll("dialog[open]")) d.close();
+  openText(file.text);
 });
 const hasArt = () => Object.keys(project.drawings).length > 0 || project.audio !== null;
 // Makes sure the open animation is in the library before another one takes its place.
@@ -1281,7 +1439,7 @@ async function keepCurrent() {
 $("newProject").addEventListener("click", () => { if (ready()) { if (playing) stop(); m.newAnimation(); } });
 
 // Autosave keeps every animation in the library, and an older version every few minutes.
-let saveTimer = 0, loaded = false, lastVersion = Date.now();
+let saveTimer = 0, loaded = false, leaving = false, lastVersion = Date.now();
 function autosave() {
   clearTimeout(saveTimer);
   saveTimer = 0;
@@ -1293,14 +1451,14 @@ function autosave() {
   return done;
 }
 function scheduleAutosave() {
-  if (!loaded) return;
+  if (!loaded || leaving) return;
   if (!settings.autosave) { $("saved").textContent = "Autosave is off"; return; }
   $("saved").textContent = "Saving…";
   clearTimeout(saveTimer);
   saveTimer = setTimeout(autosave, 500);
 }
 document.addEventListener("visibilitychange", () => { if (document.hidden && saveTimer) autosave(); });
-window.addEventListener("beforeunload", (e) => { if (saveTimer) { autosave(); e.preventDefault(); } });
+window.addEventListener("beforeunload", (e) => { if (saveTimer && !leaving) { autosave(); e.preventDefault(); } });
 
 // ---------- export ----------
 const fileName = () => (project.name || "animation").replace(/[^\p{L}\p{N} _-]/gu, "").trim() || "animation";
@@ -1398,8 +1556,9 @@ function applySetting(key) {
   }
   if (key === "undoSteps") history.limit = settings.undoSteps;
   if (key.startsWith("onion") && key !== "onionDefault") { drawStage(); m.showOnion(); }
-  if (key === "theme" || key === "themeOnion" || key === "workspace") { m.applyLook(); timeline.draw(); }
+  if (key === "theme" || key === "themeOnion" || key === "safe" || key.startsWith("shadow") || key === "workspace") { m.applyLook(); timeline.draw(); }
   if (key === "sounds") m.playEffect("add");
+  if (key === "showPath") drawOverlay();
 }
 function changeSetting(key, value) {
   const lim = SETTING_LIMITS[key];
@@ -1520,19 +1679,26 @@ m.app = {
   get playing() { return playing; }, get brush() { return { kind: brush, tip, size: Number($("size").value) }; }, get sound() { return sound; }, get cameraPicked() { return cameraPicked; }, get loop() { return loop; },
   settings, layer, drawingId, ready, edit, commit, refresh, warn, goTo, pick, setTool, play, stop, actions, history, replaceProject, keepCurrent, autosave, download, fileName, hasArt, changeSetting, sampleLine,
   useBrush, showPresets, brushParts, drawStage, placeStage, select, readFile, chooseFile, timeline,
-  onRefresh: (fn) => hooks.push(fn),
+  onRefresh: (fn) => hooks.push(fn), pickPreset(name) { const p = presets.find((x) => x[0] === name); if (p) useBrush(p[1], p[2], p[3]); }, brushName: () => brush, view,
+  leave() { leaving = true; clearTimeout(saveTimer); saveTimer = 0; }, // Nothing is saved after this.
   setWatching(on, rate = 1) {
     if (on) beforeWatch = { ...view }; else if (beforeWatch) Object.assign(view, beforeWatch);
-    if (on) Object.assign(view, { zoom: 1, x: 0, y: 0, flip: false });
-    watching = on; speed = rate; placeStage(); drawStage();
+    if (on) Object.assign(view, { zoom: 1, x: 0, y: 0, flip: false, turn: 0 });
+    watching = on; speed = rate; step = 1; placeStage(); drawStage();
   },
-  setSpeed(rate) { speed = rate; },
+  setSpeed(rate) { speed = rate; }, setStep(n) { step = n; },
+  get mirror() { return mirror; }, set mirror(kind) { mirror = kind; drawOverlay(); },
+  get movingGuides() { return movingGuides; }, set movingGuides(on) { movingGuides = on; drawOverlay(); },
+  get chosen() { return chosenHere(); }, get selected() { return selected; }, itemsHere, drawOverlay, preview, setSwatch(id) { swatchId = id; refresh(); },
+  hold(on) { busy = on; },
   showTab(name) { if (["effects", "onionskin", "notes"].includes(name)) drawer = name; else sideTab = name; showTabs(); },
   closeDrawer() { drawer = null; showTabs(); },
 };
 async function start() {
   busy = true; // No drawing until the saved animations have been checked.
-  await m.playIntro();
+  await m.playIntro({ off: !settings.film });
+  await m.showSupport();
+  if (globalThis.bonewireFiles && !m.recall("bonewire-site", false)) { m.store("bonewire-site", true); globalThis.bonewireFiles.site(); } // Once, the first time.
   await m.unlock();
   m.applyLook(); showPresets(); m.showOnion();
   refresh();
@@ -1551,7 +1717,8 @@ async function start() {
   loaded = true;
   busy = false;
   refresh();
-  await m.welcome(first);
+  const given = files && (await files.given());
+  if (given) await openText(given.text); else await m.welcome(first);
   ipad.start();
 }
 start();

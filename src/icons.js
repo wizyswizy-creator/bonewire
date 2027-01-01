@@ -1,7 +1,10 @@
 // Bonewire's own icons, drawn as simple lines. Any element with data-icon gets one.
 (function () {
 const ICONS = {
-  logo: '<path d="M6 18 12 9l6-3"/><circle cx="6" cy="18" r="2.4" fill="currentColor"/><circle cx="12" cy="9" r="2" fill="currentColor"/><circle cx="18" cy="6" r="2.4" fill="currentColor"/>',
+  logo: '<path d="M12 2l7 16.800L2 10.600l20-4L3.700 21.500z" stroke-linejoin="miter"/>',
+  file: '<path d="M6 3h8l4 4v14H6zM14 3v4h4"/>', folder: '<path d="M3 6h6l2 2h10v11H3z"/>', picture: '<path d="M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4"/><circle cx="15.500" cy="9" r="1.300"/>',
+  pencil: '<path d="M4 20l1-4L16 5l3 3L8 19zM14 7l3 3"/>', lasso: '<path d="M12 4c5 0 9 2.500 9 6s-4 6-9 6c-1.500 0-3-.200-4-.600"/><path d="M8 15.400C5 14.600 3 12.500 3 10c0-3.500 4-6 9-6"/><circle cx="7" cy="16.500" r="2"/><path d="M6 18.500c0 1.500-1 2.500-2 2.500"/>',
+  zoom: '<circle cx="10.500" cy="10.500" r="6.500"/><path d="M15.500 15.500 21 21M10.500 8v5M8 10.500h5"/>', turnRight: '<path d="M19 12a7 7 0 1 1-2-5l2 2M19 4v5h-5"/>', turnLeft: '<path d="M5 12a7 7 0 1 0 2-5L5 9M5 4v5h5"/>',
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
   save: '<path d="M12 4v11m-4-4 4 4 4-4M5 19h14"/>',
   undo: '<path d="M8 5 4 9l4 4M4 9h9a6 6 0 0 1 0 12h-3"/>', redo: '<path d="m16 5 4 4-4 4M20 9h-9a6 6 0 0 0 0 12h3"/>',
@@ -27,6 +30,7 @@ const ICONS = {
   effects: '<path d="M12 3v5M12 16v5M3 12h5M16 12h5M6 6l3 3M15 15l3 3M18 6l-3 3M9 15l-3 3"/>', onion: '<circle cx="9" cy="12" r="6"/><path d="M13 6.500a6 6 0 1 1 0 11"/>',
   pick: '<path d="m13 7 4 4M5 19l1-4 8-8 3 3-8 8zM15 5l1.500-1.500a2 2 0 0 1 3 3L18 8"/>', flip: '<path d="M12 4v16M9 8 4 16h5zM15 8l5 8h-5z"/>', puppet: '<circle cx="12" cy="6" r="3" fill="currentColor"/><path d="M12 9v6M5 11l7 0 6-3M12 15l-4 6M12 15l4 6" stroke-width="3"/>',
   sheet: '<path d="M4 5h16v14H4zM4 10h16M4 14.500h16M10 5v14"/>', flag: '<path d="M6 21V4h11l-3 4 3 4H6"/>',
+  guides: '<path d="M12 12 3 5M12 12l9-7M12 12 3 19M12 12l9 7M12 3v18"/>',
   keys: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M12 10h.01M17 10h.01M8 14h8"/>', close: '<path d="m6 6 12 12M18 6 6 18"/>',
 };
 function setIcon(el, name) {

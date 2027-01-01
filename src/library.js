@@ -2,15 +2,15 @@
 (function () {
 const m = globalThis.Bonewire;
 // "autosave" is from older versions, which kept only one animation.
-const STORES = ["autosave", "projects", "cards", "snapshots", "poses"];
+const STORES = ["autosave", "projects", "cards", "snapshots", "poses", "clips", "board"];
 const AUTO_KEPT = 10;
 function open() {
   return new Promise((resolve, reject) => {
-    const r = indexedDB.open("bonewire", 2);
+    const r = indexedDB.open("bonewire", 3);
     r.onupgradeneeded = () => { for (const s of STORES) if (!r.result.objectStoreNames.contains(s)) r.result.createObjectStore(s); };
     r.onsuccess = () => resolve(r.result);
     r.onerror = () => reject(r.error);
-    r.onblocked = () => reject(new Error("Bone Wire is open somewhere else"));
+    r.onblocked = () => reject(new Error("Bonewire is open somewhere else"));
   });
 }
 // Runs use(store, store...) in one go: either all of it is saved or none of it.
@@ -70,5 +70,12 @@ const poses = async () => (await run(["poses"], "readonly", (s) => s.getAll())).
 const savePose = (pose) => run(["poses"], "readwrite", (s) => { s.put(pose, pose.id); });
 const deletePose = (id) => run(["poses"], "readwrite", (s) => { s.delete(id); });
 
-m.library = { thumbnail, saveProject, loadProject, cards, deleteProject, copyProject, adoptOld, takeSnapshot, snapshots, deleteSnapshot, poses, savePose, deletePose };
+const clips = async () => (await run(["clips"], "readonly", (s) => s.getAll())).sort((a, b) => b.at - a.at);
+const saveClip = (clip) => run(["clips"], "readwrite", (s) => { s.put(clip, clip.id); });
+const deleteClip = (id) => run(["clips"], "readwrite", (s) => { s.delete(id); });
+// The pictures on the reference board, as one list.
+const board = () => run(["board"], "readonly", (s) => s.get("pictures"));
+const saveBoard = (list) => run(["board"], "readwrite", (s) => { s.put(list, "pictures"); });
+
+m.library = { clips, saveClip, deleteClip, board, saveBoard, thumbnail, saveProject, loadProject, cards, deleteProject, copyProject, adoptOld, takeSnapshot, snapshots, deleteSnapshot, poses, savePose, deletePose };
 })();

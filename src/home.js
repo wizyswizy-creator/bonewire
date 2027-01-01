@@ -27,7 +27,7 @@ async function show() {
           if (await ask(`Delete "${c.name}"?`, ["This deletes the animation and all its versions from this computer. It can't be undone.", "Files you saved yourself are not touched."], [["Keep it", false, true], ["Delete forever", true]])) { await library.deleteProject(c.id); show(); }
         }, { class: "round", icon: "trash", ariaLabel: "Delete " + c.name, title: "Delete" }))))),
     cards.length ? "" : el("p", { class: "hint", text: "Nothing here yet. Your animations show up here as soon as you draw." }),
-    el("label", { class: "check" }, el("input", { type: "checkbox", class: "switch", checked: app.settings.showHome, onchange: (e) => app.changeSetting("showHome", e.target.checked) }), "Show this window when Bone Wire opens"));
+    el("label", { class: "check" }, el("input", { type: "checkbox", class: "switch", checked: app.settings.showHome, onchange: (e) => app.changeSetting("showHome", e.target.checked) }), "Show this window when Bonewire opens"));
 }
 m.openHome = async () => { if (app.playing) app.stop(); await app.keepCurrent(); await show(); if (!box.open) box.showModal(); return new Promise((r) => box.addEventListener("close", r, { once: true })); };
 
@@ -35,7 +35,7 @@ async function showVersions() {
   const list = await library.snapshots(app.project.id), name = el("input", { id: "versionName", type: "text", maxLength: 60, placeholder: "Such as: before the big jump" });
   versions.replaceChildren(
     el("div", { class: "window-head" }, el("h2", { text: "Versions" }), button("Done", () => versions.close(), { id: "versionsDone", class: "pill" })),
-    el("p", { class: "hint", text: "Keep a version before you try something. Bone Wire also keeps one about every five minutes while you work, and the last ten of those stay." }),
+    el("p", { class: "hint", text: "Keep a version before you try something. Bonewire also keeps one about every five minutes while you work, and the last ten of those stay." }),
     el("div", { class: "row" }, name, button("Keep a version", async () => { await library.takeSnapshot(app.project, name.value.trim() || "My version"); showVersions(); }, { id: "versionKeep", class: "pill main" })),
     el("div", { id: "versionList", class: "list" }, list.map((v) => el("div", { class: "line" }, el("img", { src: v.thumb, alt: "" }), el("div", {}, el("b", { text: v.name }), el("span", { class: "hint", text: when(v.at) })),
       button("Go back to this", async () => {

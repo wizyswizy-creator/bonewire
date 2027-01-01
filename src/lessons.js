@@ -1,4 +1,4 @@
-// Bone Wire Academy: short lessons inside the real app. Each step points at one thing and
+// Bonewire Academy: short lessons inside the real app. Each step points at one thing and
 // goes on when the user has done it. A lesson is only a list, so new ones need no new code.
 (function () {
 const m = globalThis.Bonewire, { el, button } = m, app = m.app, $ = (id) => document.getElementById(id);
@@ -44,12 +44,12 @@ const LESSONS = [
     { say: "Pick the rig tool.", point: "[data-tool=move]", done: () => app.tool === "move" },
     { say: "Drag your drawing a little. That makes the first keyframe.", point: "#stageWrap", done: (a, s) => keys(a.project) > s.keys },
     { say: "Go to a later frame. Click far to the right on the numbers of the timeline.", point: "#timeline", done: (a) => a.frame >= 6 },
-    { say: "Drag the drawing to the right side. Bone Wire fills in every frame between.", point: "#stageWrap", done: (a, s) => keys(a.project) > s.keys },
+    { say: "Drag the drawing to the right side. Bonewire fills in every frame between.", point: "#stageWrap", done: (a, s) => keys(a.project) > s.keys },
     { say: "Play it.", point: "#play", done: (a) => a.playing },
     { say: "Try Speed after this key in the Motion panel. Slow end makes things stop softly." } ] },
   { name: "Add a sound and export", steps: [
     { say: "Draw something, so there is a picture to export.", point: "#stageWrap", begin: () => app.setTool("brush"), done: (a, s) => items(a.project) > s.items },
-    { say: "Open the menu and choose Add sound to use a song or a voice from your computer. You can skip this with Next.", point: "#menuButton", skip: true, done: (a) => !!a.project.audio },
+    { say: "Open Audio in the menu bar and choose Import a sound to use a song or a voice from your computer. You can skip this with Next.", point: "#openMenuAudio", skip: true, done: (a) => !!a.project.audio },
     { say: "Open Export. Video (MP4) works nearly everywhere. GIF is good for short loops without sound.", point: "#exportButton" },
     { say: "The finished file goes to your Downloads folder. That is the whole way from a line to a cartoon!" } ] },
 ];

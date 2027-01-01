@@ -77,7 +77,7 @@ const parts = {
   Time() {
     const n = frames();
     return [
-      el("h3", { text: "Pictures each second (FPS)" }), pickRow("setupFpsPicks", [12, 15, 24, 30, 60].map((f) => [f + " FPS", f]), s.fps, (f) => { s.fps = f; show(); }),
+      el("h3", { text: "Pictures each second (FPS)" }), pickRow("setupFpsPicks", [12, 15, 24, 25, 30, 60].map((f) => [f + " FPS", f]), s.fps, (f) => { s.fps = f; show(); }),
       el("div", { class: "row" }, field("Your own FPS", numberBox("setupFps", s.fps, 1, 60, 1, (v) => { s.fps = Math.round(v); show(); }))),
       el("p", { class: "hint", text: "FPS is how many pictures are shown each second. More pictures look smoother, but there is more to draw. Most cartoons play at 24 FPS and hold each drawing for two frames, so they need about 12 drawings a second." }),
       el("h3", { text: "Length" }), pickRow("setupLengths", [[5, "5 s"], [10, "10 s"], [30, "30 s"], [60, "1 min"]].map(([v, t]) => [t, v]), s.seconds, (v) => { s.seconds = v; show(); }),
@@ -196,13 +196,14 @@ async function showProject() {
 document.getElementById("openProjectSettings").addEventListener("click", () => { if (app.ready()) { if (app.playing) app.stop(); showProject(); settingsBox.showModal(); } });
 
 // ---------- the first time ----------
-const welcomeBox = m.dialog("welcome", "Welcome to Bone Wire", "small");
-const answers = { level: "new", make: "Cartoon Animation", workspace: null, tutorial: true };
+const welcomeBox = m.dialog("welcome", "Welcome to Bonewire", "small");
+const answers = { level: "new", make: "Cartoon Animation", workspace: null, pen: false, tutorial: true };
 function firstTime() {
   const asks = [
     ["Have you animated before?", "level", [["I'm a beginner", "new"], ["I have experience", "pro"]]],
     ["What do you want to make?", "make", TEMPLATES.map((t) => [t[0], t[0]])],
     ["Which workspace do you want?", "workspace", [["Beginner: fewer buttons", "beginner"], ["Professional: everything", "professional"]]],
+    ["Do you draw with a pen tablet?", "pen", [["Yes, let me test my pen", true], ["No, I use a mouse", false]]],
     ["Do you want a quick lesson first?", "tutorial", [["Yes, show me", true], ["No, let me draw", false]]],
   ];
   let i = 0;
@@ -210,7 +211,7 @@ function firstTime() {
     const draw = () => {
       if (answers.workspace === null && asks[i][1] === "workspace") answers.workspace = answers.level === "new" ? "beginner" : "professional";
       const [title, key, options] = asks[i], last = i === asks.length - 1;
-      welcomeBox.replaceChildren(el("p", { class: "lead", text: "WELCOME TO BONE WIRE" }), i === 0 && el("p", { text: "Let's get your animation studio ready." }) || "", el("h2", { text: title }), pickRow("welcomePicks", options, answers[key], (v) => { answers[key] = v; draw(); }),
+      welcomeBox.replaceChildren(el("p", { class: "lead", text: "WELCOME TO BONEWIRE" }), i === 0 && el("p", { text: "Let's get your animation studio ready. Bonewire doesn't collect your data, and we never sell it." }) || "", el("h2", { text: title }), pickRow("welcomePicks", options, answers[key], (v) => { answers[key] = v; draw(); }),
         key === "workspace" ? el("p", { class: "hint", text: "You can switch at any time with the button at the top. Your animation stays the same." }) : "",
         el("div", { class: "choices" }, button("Skip", () => { welcomeBox.dataset.done = "skip"; welcomeBox.close(); }, { id: "welcomeSkip", class: "pill" }), i > 0 && button("Back", () => { i--; draw(); }, { id: "welcomeBack", class: "pill" }), button(last ? "Start" : "Next", () => { if (last) { welcomeBox.dataset.done = "yes"; welcomeBox.close(); } else { i++; draw(); } }, { id: "welcomeNext", class: "pill main" })));
     };
@@ -219,6 +220,7 @@ function firstTime() {
       m.store("bonewire-welcomed", true);
       if (welcomeBox.dataset.done === "yes") {
         app.changeSetting("workspace", answers.workspace || "professional");
+        if (answers.pen) await m.openPenTest();
         if (answers.tutorial) await m.startLesson(0); else await newAnimation(answers.make);
       }
       resolve();
@@ -227,7 +229,7 @@ function firstTime() {
     welcomeBox.showModal();
   });
 }
-// Shown each time Bone Wire opens. first is true when nothing was ever made here.
+// Shown each time Bonewire opens. first is true when nothing was ever made here.
 m.welcome = async (first) => {
   if (first && !m.recall("bonewire-welcomed", false)) return firstTime();
   if (app.settings.showHome) await m.openHome();

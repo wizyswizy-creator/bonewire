@@ -1,4 +1,4 @@
-// How Bone Wire looks and sounds: themes, the two workspaces, sound effects and Preview Mode.
+// How Bonewire looks and sounds: themes, the two workspaces, sound effects and Preview Mode.
 (function () {
 const m = globalThis.Bonewire, { el, button } = m, app = m.app, $ = (id) => document.getElementById(id);
 
@@ -6,7 +6,7 @@ const m = globalThis.Bonewire, { el, button } = m, app = m.app, $ = (id) => docu
 // The colors themselves are in style.css. These are for the timeline, which is a canvas.
 // The area around your picture stays gray in every theme, so your colors look right.
 const TIMELINES = {
-  original: { back: "#0d0f11", row: "#15181b", rowOn: "#23282d", line: "#ffffff12", mark: "#ffffff14", head: "#fff", headText: "#0d0f11", text: "#9aa0a6", dim: "#4a4f55", pick: "#ffc445" },
+  original: { back: "#17191c", row: "#1d2125", rowOn: "#292e33", line: "#0000004d", mark: "#ffffff14", head: "#fff", headText: "#0a0a0a", text: "#9ba1a7", dim: "#4d5359", pick: "#ffffff" },
   neon: { back: "#0a0716", row: "#130e26", rowOn: "#25194a", line: "#b98cff1c", mark: "#ff5fd21f", head: "#ff5fd2", headText: "#0a0716", text: "#b3a6dd", dim: "#51437c", pick: "#fff36b" },
   comic: { back: "#141a33", row: "#1c2447", rowOn: "#2c3870", line: "#ffffff1f", mark: "#ffd23f26", head: "#ffd23f", headText: "#141a33", text: "#c3cbee", dim: "#5a669f", pick: "#ffd23f" },
   sketch: { back: "#e7e4dc", row: "#f6f4ee", rowOn: "#dcd8cc", line: "#00000014", mark: "#0000000f", head: "#2b2b2b", headText: "#fff", text: "#5c5a54", dim: "#aaa69b", pick: "#c2571a" },
@@ -60,7 +60,7 @@ app.onRefresh(() => {
 
 // ---------- Preview Mode ----------
 // Only the animation, as big as the window, with nothing to draw on by accident.
-let speed = 1, was = null;
+let speed = 1, showing = false;
 const play = button("", () => (app.playing ? app.stop() : app.play()), { id: "watchPlay", class: "plain big", icon: "play", ariaLabel: "Play or pause" }), count = el("output", { id: "watchFrame" });
 const SPEEDS = [[1, "Normal speed"], [0.5, "Half speed"], [0.25, "Quarter speed"]], pace = button(SPEEDS[0][1], () => {
   const again = app.playing;
@@ -70,14 +70,16 @@ const SPEEDS = [[1, "Normal speed"], [0.5, "Half speed"], [0.25, "Quarter speed"
   app.setSpeed(speed);
   if (again) app.play();
 }, { id: "watchSpeed", class: "pill" });
-const cover = el("div", { id: "watch", hidden: true }, el("div", { class: "watch-bar" }, button("", () => app.goTo(app.frame - 1), { class: "plain", icon: "prev", ariaLabel: "Previous frame" }), play, button("", () => app.goTo(app.frame + 1), { class: "plain", icon: "next", ariaLabel: "Next frame" }), count, pace, button("Close preview", () => m.watch(), { id: "watchClose", class: "pill" })));
+const STEPS = ["Every frame", "On twos", "On threes"], twos = button(STEPS[0], () => { const n = (STEPS.indexOf(twos.textContent) + 1) % 3; twos.textContent = STEPS[n]; app.setStep(n + 1); }, { id: "watchStep", class: "pill", title: "See how it looks with every second or third frame only. Nothing is changed" });
+const cover = el("div", { id: "watch", hidden: true }, el("div", { class: "watch-bar" }, button("", () => app.goTo(app.frame - 1), { class: "plain", icon: "prev", ariaLabel: "Previous frame" }), play, button("", () => app.goTo(app.frame + 1), { class: "plain", icon: "next", ariaLabel: "Next frame" }), count, pace, twos, button("Close preview", () => m.watch(), { id: "watchClose", class: "pill" })));
 $("app").append(cover);
 cover.addEventListener("click", (e) => { if (e.target === cover) play.click(); });
 m.watch = () => {
   if (!app.ready()) return;
-  const on = !was;
+  const on = !showing;
   if (app.playing) app.stop();
-  if (on) { was = app.frame; speed = 1; pace.textContent = SPEEDS[0][1]; } else was = null;
+  showing = on;
+  if (on) { speed = 1; pace.textContent = SPEEDS[0][1]; twos.textContent = STEPS[0]; }
   cover.hidden = !on;
   document.body.classList.toggle("watching", on);
   app.setWatching(on, 1);
@@ -89,6 +91,6 @@ m.watchKey = (key, e) => {
   if (Object.hasOwn(keys, key)) { e.preventDefault(); keys[key](); }
 };
 $("previewButton").addEventListener("click", () => m.watch());
-m.showWatch = () => { if (was === null) return; m.setIcon(play, app.playing ? "pause" : "play"); count.value = `${app.frame + 1} / ${app.project.frameCount}`; };
+m.showWatch = () => { if (!showing) return; m.setIcon(play, app.playing ? "pause" : "play"); count.value = `${app.frame + 1} / ${app.project.frameCount}`; };
 app.onRefresh(m.showWatch);
 })();

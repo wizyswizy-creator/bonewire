@@ -181,6 +181,7 @@ function setEmitter(project, layerId, fields) {
       angle: num(e.angle, -Math.PI * 2, Math.PI * 2, old.angle),
       gravity: num(e.gravity, -5, 5, old.gravity),
       seed: Math.floor(num(e.seed, 0, 1e9, old.seed)),
+      wind: num(e.wind, 0, 60, old.wind || 0), vary: num(e.vary, 0, 1, old.vary || 0), spin: num(e.spin, 0, 45, old.spin || 0),
     },
   });
 }
@@ -194,10 +195,12 @@ function particlesAt(emitter, frame) {
     if (age < 0 || age >= emitter.life) continue; // Gone once its life is over.
     const angle = emitter.angle + (m.random(emitter.seed + i * 2) - 0.5) * emitter.spread;
     const speed = emitter.speed * (0.5 + m.random(emitter.seed + i * 2 + 1));
+    const r = (n) => m.random(emitter.seed + i * 2 + n * 7919) * 2 - 1, blow = emitter.wind ? Math.sin(age * 0.25 + r(1) * 3) * emitter.wind * Math.min(1, age / 6) : 0;
     out.push({
-      x: Math.cos(angle) * speed * age,
+      x: Math.cos(angle) * speed * age + blow,
       y: Math.sin(angle) * speed * age + 0.5 * emitter.gravity * age * age,
       opacity: 1 - age / emitter.life,
+      ...(emitter.vary && { size: 1 + r(2) * emitter.vary * 0.8 }), ...(emitter.spin && { turn: r(3) * 180 + r(4) * emitter.spin * age }),
     });
   }
   return out;
@@ -229,7 +232,8 @@ const pivotOf = (project, layer) => layer.pivot || { x: project.width / 2, y: pr
 function localMatrix(project, layer, frame) {
   const v = (n) => readValue(layer, n, frame), p = pivotOf(project, layer);
   const safe = (n) => (Math.abs(n) < 0.001 ? 0.001 : n); // Zero size could never be undone by dragging.
-  return m.around(p.x, p.y, v("rotation"), safe(v("scaleX")), safe(v("scaleY")), v("x"), v("y"));
+  const [low, high] = layer.limits || [-Infinity, Infinity]; // How far this joint may turn.
+  return m.around(p.x, p.y, Math.min(high, Math.max(low, v("rotation"))), safe(v("scaleX")), safe(v("scaleY")), v("x"), v("y"));
 }
 // Moves the point a layer turns around, without moving the picture on this frame.
 function movePivot(project, layerId, frame, to) {
@@ -251,7 +255,8 @@ function worldMatrix(project, layer, frame) {
 function cameraMatrix(project, layer, frame) {
   const v = (n) => readValue(project.camera, n, frame), cx = project.width / 2, cy = project.height / 2;
   const s = (Math.max(0.01, v("zoom")) * FOCAL) / Math.max(50, FOCAL + layer.z);
-  return m.multiply(m.around(cx, cy, -v("rotation"), s, s), [1, 0, 0, 1, -v("x"), -v("y")]);
+  const shake = project.camera.shake && m.shakeAt(project.camera.shake, frame), q = shake || { x: 0, y: 0, turn: 0 };
+  return m.multiply(m.around(cx, cy, -v("rotation") - q.turn, s, s), [1, 0, 0, 1, -v("x") - q.x, -v("y") - q.y]);
 }
 const viewMatrix = (project, layer, frame) => m.multiply(cameraMatrix(project, layer, frame), worldMatrix(project, layer, frame));
 
@@ -554,10 +559,20 @@ function checkProject(p) {
     }
   };
   checkTrack(p.camera, CAMERA_VALUES);
+  const { shake, focus } = p.camera;
+  need(!shake || (num(shake.drift) && Array.isArray(shake.hits) && shake.hits.every((h) => num(h.frame) && num(h.power) && h.length >= 1)), "camera shake");
+  need(!focus || (num(focus.distance) && num(focus.amount)), "camera focus");
+  need(!p.moods || (Array.isArray(p.moods) && p.moods.every((d) => typeof d.id === "string" && typeof d.name === "string" && d.colors && Object.values(d.colors).every((c) => /^#[0-9a-f]{6}$/i.test(c)))), "moods");
+  need(!p.guides || (typeof p.guides.kind === "string" && Array.isArray(p.guides.points) && p.guides.points.every((q) => num(q.x) && num(q.y))), "guides");
   for (const l of p.layers) {
     need(typeof l.id === "string" && num(l.z) && BLENDS.includes(l.blend) && Array.isArray(l.exposures), "layer");
     need(!l.emitter || (num(l.emitter.perFrame) && num(l.emitter.life) && num(l.emitter.speed) && num(l.emitter.gravity)), "particles");
     checkTrack(l, LAYER_VALUES);
+    const some = (o, names, what) => need(!o || names.every((n) => num(o[n])), what);
+    some(l.trail, ["count", "gap", "strength"], "trail"); some(l.ground, ["y", "length", "lean", "dark", "soft"], "ground shadow"); some(l.emitter, ["wind", "vary", "spin"].filter((n) => l.emitter && l.emitter[n] !== undefined), "particles");
+    need(!l.trail || (l.trail.count >= 1 && l.trail.count <= 12), "trail");
+    need(!l.wash || (/^#[0-9a-f]{6}$/i.test(l.wash.color) && num(l.wash.amount)), "light color");
+    need(!l.limits || (l.limits.length === 2 && l.limits.every(num)), "joint limit"); need(l.maskSoft === undefined || num(l.maskSoft), "clipping");
     need(l.colors === null || l.colors === undefined || (Array.isArray(l.colors) && l.colors.every((c) => typeof c === "string")), "character colors");
     need(l.tint === undefined || Number.isInteger(l.tint), "layer color");
     need(l.pivot === null || (num(l.pivot.x) && num(l.pivot.y)), "pivot");

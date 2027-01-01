@@ -3,17 +3,26 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Bone Wire</title>
+  <title>Bonewire</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <dialog id="intro" aria-label="Bone Wire opening film">
+  <dialog id="intro" aria-label="Bonewire opening film">
     <canvas id="introPicture"></canvas>
     <div><button id="introMute" class="pill">Mute</button><button id="introSkip" class="pill">Skip</button></div>
   </dialog>
+  <dialog id="support" aria-labelledby="supportBig">
+    <canvas id="supportPicture" width="380" height="331" role="img" aria-label="The Bonewire character"></canvas>
+    <div><img src="assets/bonewire-logo.png" alt="Bonewire. Animation made easy." />
+      <p id="supportBig">I'M MAKING A CARTOON TOO, WITH THE SAME SOFTWARE</p>
+      <p><b>This is free software made by Lucas.</b> If you want to support us, join the Discord.</p>
+      <p>I know it's a Roblox Discord server, but I have my animation stuff in there too, and the cartoon that I'm making, if you care about that.</p>
+      <p class="choices"><button id="supportGo" class="pill">Continue</button><button id="supportJoin" class="pill main">Join the Discord</button></p>
+      <p class="hint">discord.gg/u6pTvrWpt opens in your browser. Discord is for people aged 13 and up.</p></div>
+  </dialog>
   <div id="lock" role="dialog" aria-modal="true" aria-labelledby="lockTitle">
     <div class="lock-card">
-      <h1 id="lockTitle">Bone Wire</h1>
+      <h1 id="lockTitle"><img src="assets/bonewire-logo.png" alt="Bonewire. Animation made easy." /></h1>
       <section id="lockWelcome" hidden>
         <p>Welcome. Draw your own animations, one frame at a time.</p>
         <p>You need the access code to continue.</p>
@@ -40,72 +49,61 @@
     </div>
   </div>
   <div id="app" inert>
+
     <header>
-      <div class="side">
-        <button id="menuButton" class="plain" popovertarget="menu" title="Menu" aria-label="Menu" data-icon="menu"></button>
-        <b class="brand"><i data-icon="logo"></i>Bone Wire</b>
-      </div>
+      <nav id="menubar" aria-label="Menus"><i class="mark" data-icon="logo"></i><button id="menuButton" class="menutop" popovertarget="menu">File</button><button id="openMenuEdit" class="menutop" popovertarget="menuEdit">Edit</button><button id="openMenuView" class="menutop" popovertarget="menuView">View</button><button id="openMenuDrawing" class="menutop" popovertarget="menuDrawing">Drawing</button><button id="openMenuAnimation" class="menutop" popovertarget="menuAnimation">Animation</button><button id="openMenuTimeline" class="menutop" popovertarget="menuTimeline">Timeline</button><button id="openMenuCamera" class="menutop" popovertarget="menuCamera">Camera</button><button id="openMenuAudio" class="menutop" popovertarget="menuAudio">Audio</button><button id="openMenuEffects" class="menutop" popovertarget="menuEffects">Effects</button><button id="exportButton" class="menutop" popovertarget="exportMenu">Export</button><button id="openMenuWindow" class="menutop" popovertarget="menuWindow">Window</button><button id="openMenuSettings" class="menutop" popovertarget="menuSettings">Settings</button><button id="openMenuHelp" class="menutop" popovertarget="menuHelp">Help</button></nav>
       <input id="projectName" type="text" maxlength="60" aria-label="Project name" title="Project name" />
-      <div class="side end">
-        <span id="saved"></span>
-        <button id="exportButton" class="pill" popovertarget="exportMenu">Export</button>
-        <button id="save" class="pill white" title="Save project (Ctrl+S)" data-icon="save">Save</button>
-      </div>
+      <span id="saved"></span>
     </header>
-
-    <div id="transport">
-      <div class="side">
-        <button id="undo" class="round" title="Undo (Ctrl+Z)" aria-label="Undo (Ctrl+Z)" data-icon="undo"></button>
-        <button id="redo" class="round" title="Redo (Ctrl+Y)" aria-label="Redo (Ctrl+Y)" data-icon="redo"></button>
-      </div>
-      <div class="middle">
-        <div class="group">
-          <label title="Frames per second"><input id="fps" type="number" min="1" max="60" /> fps</label>
-          <label title="Length of the scene"><input id="frameCount" type="number" min="1" max="5000" /> frames</label>
-        </div>
-        <div class="group">
-          <button id="toStart" class="plain" title="Go to the first frame (Home)" aria-label="Go to the first frame (Home)" data-icon="start"></button>
-          <button id="prev" class="plain" title="Previous frame (,)" aria-label="Previous frame (,)" data-icon="prev"></button>
-          <button id="play" class="plain big" title="Play or pause (Space)" aria-label="Play or pause (Space)" data-icon="play"></button>
-          <button id="next" class="plain" title="Next frame (.)" aria-label="Next frame (.)" data-icon="next"></button>
-          <button id="loop" class="plain on" title="Repeat" aria-label="Repeat" data-icon="loop" aria-pressed="true"></button>
-          <output id="clock"></output>
-        </div>
-      </div>
-      <div class="side end">
-        <button id="workspace" class="pill" title="Switch between the Beginner and Professional workspace">Professional</button>
-        <button id="previewButton" class="pill" data-icon="eye" title="Preview Mode (F): only your animation, as big as the window">Preview</button>
-        <i data-icon="volume"></i><input id="volume" type="range" min="0" max="100" value="100" aria-label="Volume" title="Volume while playing" />
-      </div>
+    <div id="topbar" role="toolbar" aria-label="Main tools">
+      <button class="tool" data-do="click:newProject" data-icon="file" title="New animation" aria-label="New animation"></button>
+      <button class="tool" data-do="click:openHome" data-icon="folder" title="My animations" aria-label="My animations"></button>
+      <button id="save" class="tool" title="Save to a file (Ctrl+S)" aria-label="Save to a file" data-icon="save"></button><span class="sep"></span>
+      <button id="undo" class="tool" title="Undo (Ctrl+Z)" aria-label="Undo (Ctrl+Z)" data-icon="undo"></button><button id="redo" class="tool" title="Redo (Ctrl+Y)" aria-label="Redo (Ctrl+Y)" data-icon="redo"></button><span class="sep"></span>
+      <label class="inline">Workspace <select id="layout"></select></label><span class="sep"></span>
+      <button class="tool" data-do="key:o" data-icon="onion" title="Onion skin (O)" aria-label="Onion skin"></button>
+      <button class="tool" data-do="guides" data-icon="guides" title="Mirror and guides" aria-label="Mirror and guides"></button>
+      <button class="tool" data-do="click:openBoard" data-icon="picture" title="Reference board" aria-label="Reference board"></button>
+      <span class="grow"></span>
+      <button id="workspace" class="pill" title="Switch between the Beginner and Professional workspace">Professional</button>
+      <button id="previewButton" class="pill" data-icon="eye" title="Preview Mode (F): only your animation, as big as the window">Preview</button>
     </div>
-
     <nav id="tools" aria-label="Tools">
       <button data-tool="select" data-icon="select" title="Select (V): click or drag around parts of a drawing, then move, resize or turn them" aria-label="Select (V): click or drag around parts of a drawing, then move, resize or turn them"></button>
+      <button data-tool="lasso" data-icon="lasso" title="Lasso (Q): draw around parts of a drawing to select them" aria-label="Lasso (Q): draw around parts of a drawing to select them"></button>
       <button data-tool="move" data-icon="move" title="Rig (M): moves, turns and resizes the whole layer, or the camera" aria-label="Rig (M): moves, turns and resizes the whole layer, or the camera"></button>
       <button data-tool="brush" data-icon="brush" title="Brush (B)" aria-label="Brush (B)"></button>
+      <button id="pencilTool" data-icon="pencil" title="Pencil (P)" aria-label="Pencil (P)"></button>
       <button data-tool="eraser" data-icon="eraser" title="Eraser (E): removes whole lines. Click a filled area to remove it" aria-label="Eraser (E): removes whole lines. Click a filled area to remove it"></button>
       <button data-tool="fill" data-icon="fill" title="Paint bucket (G): fills an area, or recolors a line" aria-label="Paint bucket (G): fills an area, or recolors a line"></button>
       <button data-tool="line" data-icon="line" title="Line (L). Hold Shift for straight angles" aria-label="Line (L). Hold Shift for straight angles"></button>
       <button data-tool="rect" data-icon="rect" title="Box (R). Hold Shift for a square" aria-label="Box (R). Hold Shift for a square"></button>
       <button data-tool="ellipse" data-icon="ellipse" title="Circle (C). Hold Shift for a perfect circle" aria-label="Circle (C). Hold Shift for a perfect circle"></button>
       <button data-tool="pick" data-icon="pick" title="Pick a color (I) from your picture" aria-label="Pick a color (I) from your picture"></button>
+      <button id="cameraTool" class="pro" data-icon="camera" title="Camera: move, turn and zoom the camera" aria-label="Camera"></button>
       <button data-tool="hand" data-icon="hand" title="Hand (H): drag the view. The middle mouse button works too" aria-label="Hand (H): drag the view. The middle mouse button works too"></button>
+      <button data-tool="zoom" data-icon="zoom" title="Zoom (Z): click to get closer, hold Alt to go back" aria-label="Zoom (Z): click to get closer, hold Alt to go back"></button>
     </nav>
 
+    <section id="center"><div class="paneltitle"><b>Camera</b><span id="sceneInfo"></span></div>
     <main id="stageWrap"><canvas id="stage"></canvas><canvas id="overlay"></canvas>
       <div id="nudge" hidden role="status"><span id="nudgeText"></span><button id="nudgeUse" class="pill main"></button><button id="nudgeAllow" class="pill">Allow it</button><button id="nudgeClose" class="round" data-icon="close" title="Close" aria-label="Close"></button></div>
-      <div id="viewTools">
-        <button id="flipView" class="plain" title="Flip the view (X) to check your drawing. Nothing is changed" aria-label="Flip the view (X)" aria-pressed="false" data-icon="flip"></button>
-        <button id="shadowView" class="plain" title="Shadow Puppet Mode (K): shows this character as a solid shape, to check that the pose is easy to read" aria-label="Shadow Puppet Mode (K)" aria-pressed="false" data-icon="puppet"></button>
-        <button id="zoomOut" class="plain" title="Zoom out" aria-label="Zoom out" data-icon="minus"></button>
-        <button id="zoomFit" class="plain" title="Fit the picture to the window (0)">100%</button>
-        <button id="zoomIn" class="plain" title="Zoom in. The mouse wheel works too" aria-label="Zoom in" data-icon="plus"></button>
-      </div>
     </main>
+      <div id="viewTools" role="toolbar" aria-label="View">
+        <button id="guidesButton" class="tool pro" popovertarget="guidesMenu" title="Mirror drawing and guides" aria-label="Mirror drawing and guides" data-icon="guides"></button>
+        <button id="turnLeft" class="tool" data-do="turn:-15" data-icon="turnLeft" title="Turn the view left" aria-label="Turn the view left"></button><button id="turnRight" class="tool" data-do="turn:15" data-icon="turnRight" title="Turn the view right. Fit puts it back" aria-label="Turn the view right"></button>
+        <button id="flipView" class="tool" title="Flip the view (X) to check your drawing. Nothing is changed" aria-label="Flip the view (X)" aria-pressed="false" data-icon="flip"></button>
+        <button id="shadowView" class="tool" title="Shadow Puppet Mode (K): shows this character as a solid shape, to check that the pose is easy to read" aria-label="Shadow Puppet Mode (K)" aria-pressed="false" data-icon="puppet"></button>
+        <button id="zoomOut" class="tool" title="Zoom out" aria-label="Zoom out" data-icon="minus"></button>
+        <button id="zoomFit" class="tool" title="Fit the picture to the window (0)">100%</button>
+        <button id="zoomIn" class="tool" title="Zoom in. The mouse wheel works too" aria-label="Zoom in" data-icon="plus"></button>
+      </div>
+    </section>
 
+    <div id="splitSide" class="split" role="separator" aria-orientation="vertical" aria-label="Drag to change the width of the side panels" tabindex="0"></div>
     <aside id="side">
+      <div class="paneltitle"><b>Tool properties</b><span id="toolName"></span></div>
       <section id="toolPanel">
-        <h2 id="toolName"></h2>
         <div data-for="brush line rect ellipse">
           <canvas id="brushPreview" width="520" height="104"></canvas>
           <div id="presets"></div>
@@ -113,13 +111,21 @@
         </div>
         <label data-for="brush line rect ellipse eraser">Size <output id="sizeOut"></output><input id="size" type="range" min="1" max="80" value="6" /></label>
         <label data-for="brush">Smoothing <output id="smoothOut"></output><input id="smooth" type="range" min="0" max="90" value="40" /></label>
+        <div data-for="brush" class="pro row trio">
+          <label title="Average follows your hand smoothly. Pull-string drags the line behind the pen, for long clean curves">Steady hand <select data-choice="steady"><option value="average">Average</option><option value="string">Pull-string</option></select></label>
+          <label title="How much of the start gets thin">Thin start % <input data-choice="taperStart" type="number" min="0" max="100" step="5" /></label>
+          <label title="How much of the end gets thin">Thin end % <input data-choice="taperEnd" type="number" min="0" max="100" step="5" /></label></div>
+        <label data-for="fill" class="check pro" title="Painted places are never changed"><input data-choice="emptyOnly" type="checkbox" class="switch" /> Only empty areas</label>
+        <label data-for="eraser" class="check pro" title="Click an end that sticks out, and it goes away up to the crossing"><input data-choice="eraserCuts" type="checkbox" class="switch" /> Cut up to the next line</label>
         <label data-for="fill" title="Openings in your lines up to about this size are treated as closed">Close gaps <output id="gapOut"></output><input id="gap" type="range" min="0" max="30" value="6" /></label>
         <p data-for="fill" class="hint">Click an area to fill it, or a line to recolor it.</p>
         <p data-for="eraser" class="hint">Drag over lines to remove them. Click a filled area to remove it.</p>
         <p data-for="move" class="hint">Drag to move. Yellow dot turns, white square resizes, orange dot sets the point it turns around.</p>
         <p data-for="pick" class="hint">Click a color in your picture to draw with it.</p>
+        <p data-for="lasso" class="hint">Draw a loop around the parts you want.</p>
+        <p data-for="zoom" class="hint">Click to get closer. Hold Alt and click to go back.</p>
         <p data-for="hand" class="hint">Drag to look around. Use the mouse wheel to zoom.</p>
-        <div data-for="select">
+        <div data-for="select lasso">
           <div class="actions">
             <button id="copy" title="Copy (Ctrl+C)">Copy</button>
             <button id="paste" title="Paste (Ctrl+V)">Paste</button>
@@ -127,6 +133,7 @@
             <button id="flipX" title="Flip left to right">Flip ↔</button>
             <button id="flipY" title="Flip top to bottom">Flip ↕</button>
             <button id="recolor" title="Use the current color">Recolor</button>
+            <button id="joinLines" class="pro" title="Makes one line out of the selected lines">Join lines</button>
           </div>
         </div>
       </section>
@@ -135,6 +142,7 @@
         <button data-tab="colors">Colors</button><button data-tab="motion" class="pro">Motion</button><button data-tab="layer" class="pro">Layer</button><button data-tab="swap">Poses</button>
       </div>
       <section class="panel" data-panel="colors">
+        <div class="row pro" id="moodRow"><select id="mood" title="Other colors for the same drawings, such as night" aria-label="Mood"></select><button id="addMood" class="pill" title="Keeps these colors and starts another set, such as Night">Add mood</button><button id="deleteMood" class="round" data-icon="trash" title="Delete this mood" aria-label="Delete this mood"></button></div>
         <div id="palette"></div>
         <div class="row">
           <input id="swatchColor" type="color" title="Change this color everywhere it is used" aria-label="Color" />
@@ -146,6 +154,15 @@
         <h3 id="motionName"></h3>
         <label class="check" title="Changes make keyframes, so things move between them"><input id="animate" type="checkbox" class="switch" /> Animate changes (A)</label>
         <div id="motion"></div>
+        <label class="check notcamera" id="showPathRow" title="Shows where the layer goes, with a dot for each frame. Drag a diamond to change the movement"><input data-choice="showPath" type="checkbox" class="switch" /> Show the path</label>
+        <label class="check" id="armRow" title="Drag this hand or foot, and the two parts it is attached to bend to follow"><input data-choice="armMode" type="checkbox" class="switch" /> Bend the whole arm or leg</label>
+        <div id="betweenRow"><label title="Makes a pose between the one before and the one after. Past 100 goes further than the second pose">Between two poses <output id="betweenOut"></output><input id="between" type="range" min="-20" max="120" value="50" /></label><p class="hint" id="betweenHint"></p></div>
+        <div id="cameraMore">
+          <label title="A little movement, as if someone holds the camera">Handheld <output id="driftOut"></output><input id="drift" type="range" min="0" max="40" /></label>
+          <div class="actions two"><button id="addHit" title="Shakes the camera from this frame, and fades out">Add a hit here</button><button id="removeHit">Remove hit</button></div>
+          <label class="check" title="Layers at other distances get soft"><input id="focusOn" type="checkbox" class="switch" /> Focus on one distance</label>
+          <div class="row trio" id="focusFields"><label>Distance <input id="focusDistance" type="number" min="-900" max="9000" step="50" /></label><label>Softness <input id="focusAmount" type="number" min="0" max="20" step="0.5" /></label></div>
+        </div>
         <div class="actions two">
           <button id="prevKey" title="Previous keyframe">◀ Key</button><button id="nextKey" title="Next keyframe">Key ▶</button>
         </div>
@@ -156,6 +173,11 @@
             <option value="custom" hidden>Custom curve</option>
           </select>
         </label>
+        <div class="notcamera" id="clipBox"><h3>Saved movements</h3>
+          <div class="row"><input id="clipName" type="text" maxlength="30" placeholder="Such as: Walk" aria-label="Movement name" /><button id="saveClip" class="pill" title="Saves the keyframes of this character">Save</button></div>
+          <div class="row trio"><label>From frame <input id="clipFrom" type="number" min="1" value="1" /></label><label>To <input id="clipTo" type="number" min="1" /></label></div>
+          <div class="row trio"><label title="How many times to repeat it">Times <input id="clipTimes" type="number" min="1" max="50" value="1" /></label><label title="2 is twice as fast">Speed <input id="clipSpeed" type="number" min="0.25" max="4" step="0.25" value="1" /></label></div>
+          <div id="clips" class="list"></div></div>
         <canvas id="curve" width="240" height="240" hidden title="Drag the two dots to change the speed curve" aria-label="Speed curve. Drag the two dots to change it."></canvas>
       </section>
       <section class="panel" data-panel="layer">
@@ -167,7 +189,14 @@
           <option value="lighter">Add</option><option value="overlay">Overlay</option></select></label>
         <label class="check" title="Shows only where the layer below has paint"><input id="masked" type="checkbox" class="switch" /> Only inside layer below</label>
         <div class="actions one"><button id="keepSize" title="Scales this layer up so it looks the same size at its current distance">Keep size at this distance</button></div>
-        <label class="check" title="Bone Wire tells you when you draw here with another color"><input id="ruleOn" type="checkbox" class="switch" /> Watch this character's colors</label>
+        <div id="maskMore" class="row trio"><label class="check" title="Shows only where the layer below has no paint"><input id="maskInvert" type="checkbox" class="switch" /> The other way</label><label>Soft edge <input id="maskSoft" type="number" min="0" max="60" /></label></div>
+        <label>Trail behind fast moves <select id="trailKind"><option value="">None</option><option value="echo">Afterimages</option><option value="smear">Smear</option></select></label>
+        <div id="trailFields" class="row trio"><label>Copies <input id="trailCount" type="number" min="1" max="12" /></label><label title="Frames between copies, or how long the smear is">Length <input id="trailGap" type="number" min="1" max="12" /></label><label>Strength % <input id="trailStrength" type="number" min="5" max="95" step="5" /></label></div>
+        <label class="check" title="A soft shadow of the whole character on the ground"><input id="groundOn" type="checkbox" class="switch" /> Shadow on the ground</label>
+        <div id="groundFields"><div class="row trio"><label>Ground height <input id="groundY" type="number" step="10" /></label><label title="Negative falls behind the character">Length <input id="groundLength" type="number" min="-2" max="2" step="0.1" /></label></div><div class="row trio"><label title="Which way the light comes from">Lean <input id="groundLean" type="number" min="-3" max="3" step="0.1" /></label><label>Dark % <input id="groundDark" type="number" min="5" max="90" step="5" /></label><label>Soft <input id="groundSoft" type="number" min="0" max="40" /></label></div></div>
+        <label class="check" title="This part can't turn further than this, like a real elbow"><input id="limitOn" type="checkbox" class="switch" /> Limit how far it turns</label>
+        <div id="limitFields" class="row trio"><label>From ° <input id="limitLow" type="number" min="-360" max="360" step="5" /></label><label>To ° <input id="limitHigh" type="number" min="-360" max="360" step="5" /></label></div>
+        <label class="check" title="Bonewire tells you when you draw here with another color"><input id="ruleOn" type="checkbox" class="switch" /> Watch this character's colors</label>
         <div id="ruleColors" hidden></div>
         <label class="check" title="Copies this layer's drawing many times, like rain, sparks or smoke"><input id="pOn" type="checkbox" class="switch" /> Particles from this drawing</label>
         <div id="particleFields" hidden>
@@ -177,6 +206,9 @@
           <label>Spread (degrees) <input id="pSpread" type="number" min="0" max="360" step="5" /></label>
           <label>Direction (degrees) <input id="pAngle" type="number" min="-360" max="360" step="5" /></label>
           <label>Gravity (negative pulls up) <input id="pGravity" type="number" min="-5" max="5" step="0.1" /></label>
+          <label>Wind <input id="pWind" type="number" min="0" max="60" step="5" /></label>
+          <label>Different sizes % <input id="pVary" type="number" min="0" max="100" step="10" /></label>
+          <label>Spinning <input id="pSpin" type="number" min="0" max="45" step="1" /></label>
           <p class="hint">Each particle copies the drawing shown on this layer at the current frame.</p>
         </div>
       </section>
@@ -186,11 +218,21 @@
         <p class="hint">Saved poses work in every animation. Click one to add it as a new drawing.</p>
         <div id="poses"></div>
         <h3>Drawings on this layer</h3>
+        <button id="openMouths" class="pill" title="Shows an open or closed mouth drawing, following how loud the sound is">Mouths from the sound…</button>
         <p class="hint">Click a drawing to show it from this frame.</p><div id="library"></div>
       </section>
     </aside>
 
+    <div id="splitFoot" class="split" role="separator" aria-orientation="horizontal" aria-label="Drag to change the height of the timeline" tabindex="0"></div>
     <footer>
+      <div id="transport">
+        <button id="toStart" class="tool" title="Go to the first frame (Home)" aria-label="Go to the first frame (Home)" data-icon="start"></button><button id="prev" class="tool" title="Previous frame (,)" aria-label="Previous frame (,)" data-icon="prev"></button><button id="play" class="tool big" title="Play or pause (Space)" aria-label="Play or pause (Space)" data-icon="play"></button><button id="next" class="tool" title="Next frame (.)" aria-label="Next frame (.)" data-icon="next"></button><button id="loop" class="tool on" title="Repeat" aria-label="Repeat" data-icon="loop" aria-pressed="true"></button>
+        <output id="clock"></output><span class="sep"></span>
+        <label class="inline" title="Frames per second">FPS <input id="fps" type="number" min="1" max="60" /></label>
+        <label class="inline" title="Length of the animation in frames">Stop <input id="frameCount" type="number" min="1" max="5000" /></label><span class="sep"></span>
+        <i data-icon="volume"></i><input id="volume" type="range" min="0" max="100" value="100" aria-label="Volume" title="Volume while playing" />
+        <span class="grow"></span>
+      </div>
       <div class="bar">
         <span class="pro layerbar"><button id="addLayer" class="pill" data-icon="plus" title="Add a layer">Add layer</button>
         <button id="layerUp" class="round" title="Move layer up" aria-label="Move layer up" data-icon="up"></button>
@@ -205,6 +247,7 @@
         <button id="holdLess" class="pill" title="Hold one frame less (-)">Hold −</button>
         <button id="holdMore" class="pill" title="Hold one frame more (+)">Hold +</button>
         <span class="holdbox pro" title="Holds this drawing for that many frames. Pick several drawings in the timeline with Shift or Ctrl to change them together"><input id="holdCount" type="number" min="1" max="999" value="2" aria-label="Frames to hold" /><button id="setHold">Set hold</button><button data-hold="8">8</button><button data-hold="12">12</button><button data-hold="24">24</button></span>
+        <button id="editMany" class="pill pro" hidden title="Move, resize or recolor all the picked drawings together"></button>
         <button id="sheetButton" class="pill pro" title="Exposure sheet (T): every frame as a row, with drawing numbers" aria-pressed="false" data-icon="sheet">Sheet</button>
         <span class="grow"></span>
       </div>
@@ -242,16 +285,16 @@
       </div>
     </footer>
 
-    <dialog id="tokens" class="window small" aria-label="Bone Wire tokens">
+    <dialog id="tokens" class="window small" aria-label="Bonewire tokens">
       <section id="tokensRedeem" hidden>
-        <h2>REDEEM YOUR BONE WIRE CODE</h2>
+        <h2>REDEEM YOUR BONEWIRE CODE</h2>
         <form id="tokenForm"><label for="tokenCode">Code</label><input id="tokenCode" type="text" autocomplete="off" spellcheck="false" maxlength="100" aria-describedby="tokenError" />
           <p id="tokenError" role="alert"></p><button id="tokenSubmit" class="main wide">REDEEM</button></form>
         <button type="button" data-token-back class="link">Close</button>
       </section>
       <section id="tokensDone" hidden>
-        <h2>CONGRATULATIONS!</h2><p><b id="tokenReward"></b> TOKENS HAVE BEEN ADDED TO YOUR BONE WIRE ACCOUNT.</p>
-        <p class="amount"><b data-token="balance"></b> TOKENS</p><button data-token-back class="main wide">Back to Bone Wire</button>
+        <h2>CONGRATULATIONS!</h2><p><b id="tokenReward"></b> TOKENS HAVE BEEN ADDED TO YOUR BONEWIRE ACCOUNT.</p>
+        <p class="amount"><b data-token="balance"></b> TOKENS</p><button data-token-back class="main wide">Back to Bonewire</button>
       </section>
       <section id="tokensMembership" hidden>
         <h2>MEMBERSHIP</h2><p class="notice">Buying is not available yet. These are ideas for plans, and nothing here can charge you.</p>
@@ -268,7 +311,7 @@
         <ul><li>Drawing and animating never use tokens. There is no timer, so take as long as you like.</li>
           <li>Everything in this version is free to use, with or without tokens.</li>
           <li>Tokens you redeem are kept on this computer for extras that may come later. Nothing spends them now.</li>
-          <li>If an extra ever needs tokens, Bone Wire will show the price and ask you first.</li></ul>
+          <li>If an extra ever needs tokens, Bonewire will show the price and ask you first.</li></ul>
         <button data-token-back class="link">Close</button>
       </section>
     </dialog>
@@ -332,15 +375,17 @@
         <label class="check"><input type="checkbox" class="switch" data-key="autosave" /> Save automatically while I work</label>
         <p class="hint">Your work is also kept if Bonewire closes unexpectedly.</p>
         <label class="check"><input type="checkbox" class="switch" data-key="askIpad" /> Ask about drawing on an iPad when Bonewire opens</label>
-        <label class="check"><input type="checkbox" class="switch" data-key="showHome" /> Show My animations when Bone Wire opens</label>
+        <label class="check"><input type="checkbox" class="switch" data-key="film" /> Play the Bonewire film each time it opens</label>
+        <label class="check"><input type="checkbox" class="switch" data-key="showHome" /> Show My animations when Bonewire opens</label>
         <div class="actions two"><button id="introAgain">Play the opening film</button><button id="welcomeAgain">Ask the first questions again</button></div>
+        <div class="actions one"><button id="openTerms">Terms and privacy</button></div>
       </section>
       <section class="spanel" data-spanel="look" hidden>
         <label>Theme <select data-key="theme" data-text><option value="original">Original</option><option value="neon">Neon Night</option><option value="comic">Comic Bold</option><option value="sketch">Clean Sketch</option></select></label>
         <label class="check"><input type="checkbox" class="switch" data-key="themeOnion" /> Use this theme's onion skin colors</label>
         <label>Sound effects <select data-key="sounds" data-text><option value="off">Off</option><option value="soft">Soft</option><option value="arcade">Arcade</option><option value="comic">Comic</option><option value="paper">Paper</option></select></label>
         <label>Workspace <select data-key="workspace" data-text><option value="beginner">Beginner</option><option value="professional">Professional</option></select></label>
-        <p class="hint">These only change Bone Wire itself, never your animation or your video.</p>
+        <p class="hint">These only change Bonewire itself, never your animation or your video.</p>
       </section>
       <section class="spanel" data-spanel="drawing" hidden>
         <label>Brush size <input type="number" min="1" max="80" data-key="brushSize" /></label>
@@ -374,24 +419,23 @@
       <section class="spanel" data-spanel="advanced" hidden>
         <p class="hint">Settings are kept in this browser. Changing them never changes your drawings.</p>
         <div class="actions one"><button id="settingsReset">Reset all settings</button></div>
+        <h3>Your data</h3><p class="hint">Everything Bonewire keeps is on this computer. Files you saved or exported yourself are yours and are not touched.</p>
+        <div class="actions one"><button id="deleteAll">Delete all my Bonewire data…</button></div>
       </section>
     </dialog>
-    <div id="menu" class="menu" popover>
-      <button id="newProject">New animation…</button>
-      <button id="openHome">My animations…</button>
-      <button id="open">Open a file…</button>
-      <hr />
-      <button id="openProjectSettings">Project settings…</button>
-      <button id="openVersions">Versions…</button>
-      <button id="openFinish">Finish Line…</button>
-      <button id="addPicture" title="Put a picture on this layer">Add picture…</button>
-      <button id="addSound" title="Add a soundtrack">Add sound…</button>
-      <hr />
-      <button id="openLessons">Lessons…</button>
-      <button id="openIpad">iPad Connect…</button>
-      <button id="openSettings">Settings…</button>
-    </div>
-    <div id="exportMenu" class="menu" popover>
+    <div id="menu" class="menu down" popover><button id="newProject">New animation…</button><button id="openHome">My animations…</button><button id="open">Open a file…</button><button data-do="click:save">Save to a file<kbd>Ctrl+S</kbd></button><button id="openVersions">Versions…</button><hr /><button id="addPicture" title="Puts a picture on this layer">Import a picture…</button><button id="openProjectSettings">Project settings…</button></div>
+    <div id="menuEdit" class="menu down" popover><button data-do="undo">Undo<kbd>Ctrl+Z</kbd></button><button data-do="redo">Redo<kbd>Ctrl+Y</kbd></button><hr /><button data-do="cut">Cut<kbd>Ctrl+X</kbd></button><button data-do="copy">Copy<kbd>Ctrl+C</kbd></button><button data-do="paste">Paste<kbd>Ctrl+V</kbd></button><button data-do="all">Select all<kbd>Ctrl+A</kbd></button><button data-do="click:deleteSelection">Delete<kbd>Del</kbd></button></div>
+    <div id="menuView" class="menu down" popover><button data-do="key:f">Preview Mode<kbd>F</kbd></button><button data-do="key:k">Shadow Puppet Mode<kbd>K</kbd></button><button id="shadowOptions">Shadow Puppet options…</button><hr /><button data-do="key:o">Onion skin<kbd>O</kbd></button><button data-do="key:x">Flip the view<kbd>X</kbd></button><button data-do="turn:15">Turn the view right<kbd>Shift+.</kbd></button><button data-do="turn:-15">Turn the view left<kbd>Shift+,</kbd></button><button data-do="key:0">Fit to the window<kbd>0</kbd></button><hr /><button data-do="guides">Mirror and guides…</button><button id="safeAreas">Safe areas</button><button id="openBoard">Reference board</button></div>
+    <div id="menuDrawing" class="menu down" popover><button data-do="key:b">Brush<kbd>B</kbd></button><button data-do="key:e">Eraser<kbd>E</kbd></button><button data-do="key:g">Paint bucket<kbd>G</kbd></button><button data-do="key:q">Lasso<kbd>Q</kbd></button><button data-do="key:i">Pick a color<kbd>I</kbd></button><hr /><button data-do="click:makeBrush">Make a brush…</button><button data-do="click:testBrush">Test pad…</button><button data-do="click:joinLines">Join the selected lines</button></div>
+    <div id="menuAnimation" class="menu down" popover><button data-do="key:n">New drawing<kbd>N</kbd></button><button data-do="key:d">Duplicate drawing<kbd>D</kbd></button><button data-do="click:blank">Blank from here</button><button data-do="click:deleteDrawing">Delete drawing</button><hr /><button data-do="key:+">Hold longer<kbd>+</kbd></button><button data-do="key:-">Hold shorter<kbd>−</kbd></button><button data-do="key:a">Animate changes<kbd>A</kbd></button><button data-do="tab:motion">Movement and keyframes</button><button data-do="tab:swap">Poses and mouths</button></div>
+    <div id="menuTimeline" class="menu down" popover><button data-do="key: ">Play or pause<kbd>Space</kbd></button><button data-do="click:toStart">First frame<kbd>Home</kbd></button><button data-do="click:loop">Repeat</button><hr /><button data-do="key:t">Exposure sheet<kbd>T</kbd></button><button data-do="tab:notes">Notes and bookmarks</button><button data-do="key:]">Next bookmark<kbd>]</kbd></button><hr /><button data-do="click:addLayer">Add a layer</button><button data-do="click:wider">Zoom in</button><button data-do="click:narrower">Zoom out</button></div>
+    <div id="menuCamera" class="menu down" popover><button data-do="camera">Edit the camera</button><button data-do="layout:camera">Camera workspace</button></div>
+    <div id="menuAudio" class="menu down" popover><button id="addSound">Import a sound…</button><button data-do="click:openMouths">Mouths from the sound…</button><button data-do="layout:audio">Audio workspace</button></div>
+    <div id="menuEffects" class="menu down" popover><button data-do="tab:effects">Effects and looks</button><button data-do="tab:layer">Trails, shadow, particles</button><button data-do="layout:effects">Effects workspace</button></div>
+    <div id="menuWindow" class="menu down" popover><span id="layoutList"></span><hr /><button id="saveLayout">Save this layout…</button><button id="resetLayout">Reset the panels</button></div>
+    <div id="menuSettings" class="menu down" popover><button id="openSettings">Settings…</button><button id="openIpad">iPad Connect…</button><button id="openPenTest">Pen and speed check…</button></div>
+    <div id="menuHelp" class="menu down" popover><button id="openLessons">Lessons…</button><button data-do="shortcuts">Shortcuts</button><button id="openFinish" title="What may still need work">Finish Line…</button><button data-do="about">Terms and privacy</button><button data-do="film">Play the opening film</button></div>
+    <div id="exportMenu" class="menu down" popover>
       <button data-export="mp4">Video (MP4)</button>
       <button data-export="webm">Video (WebM)</button>
       <button data-export="gif">Animated GIF</button>
@@ -399,6 +443,12 @@
       <button data-export="png">This frame (PNG)</button>
       <hr />
       <label class="check"><input id="exportClear" type="checkbox" class="switch" /> PNG without background</label>
+    </div>
+    <div id="guidesMenu" class="menu" popover>
+      <label>Mirror drawing <select id="mirrorKind"><option value="off">Off</option><option value="side">Left and right</option><option value="updown">Top and bottom</option><option value="both">Both</option><option value="3">Around, 3 times</option><option value="6">Around, 6 times</option><option value="8">Around, 8 times</option><option value="12">Around, 12 times</option></select></label>
+      <label>Guides <select id="guideKind"><option value="off">Off</option><option value="grid">Grid</option><option value="one">Perspective, 1 point</option><option value="two">Perspective, 2 points</option><option value="three">Perspective, 3 points</option></select></label>
+      <label class="check"><input id="guideSnap" type="checkbox" class="switch" /> Lines follow the guides</label>
+      <label class="check" title="Drag in the picture to move the closest point"><input id="guideMove" type="checkbox" class="switch" /> Move the points</label>
     </div>
     <div id="shortcuts" class="menu" popover>
       <h2>Shortcuts</h2>
@@ -432,6 +482,7 @@
   <script src="src/model.js"></script>
   <script src="src/fill.js"></script>
   <script src="src/changes.js"></script>
+  <script src="src/moves.js"></script>
   <script src="src/brushes.js"></script>
   <script src="src/zip.js"></script>
   <script src="src/render.js"></script>
@@ -449,10 +500,15 @@
   <script src="src/tokens.js"></script>
   <script src="src/app.js"></script>
   <script src="src/setup.js"></script>
+  <script src="src/terms.js"></script>
+  <script src="src/about.js"></script>
   <script src="src/home.js"></script>
   <script src="src/timing.js"></script>
   <script src="src/lab.js"></script>
   <script src="src/look.js"></script>
+  <script src="src/studio.js"></script>
+  <script src="src/panels.js"></script>
+  <script src="src/board.js"></script>
   <script src="src/lessons.js"></script>
 </body>
 </html>

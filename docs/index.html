@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Bonewire: animation made easy</title>
+  <meta name="description" content="Bonewire is a free 2D animation studio for Windows, made by Lucas." />
+  <link rel="icon" href="icon.png" />
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #080808; color: #f2f2f2; font: 17px/1.6 "Segoe UI", system-ui, sans-serif; }
+    .hero { display: grid; justify-items: center; text-align: center; padding: 40px 20px 56px; }
+    .film { width: min(430px, 88vw); aspect-ratio: 380 / 331; background: url(film.webp) 0 0 / 400% 300%; }
+    h1 { font-size: clamp(30px, 5vw, 52px); line-height: 1.08; margin: 18px 0 12px; font-weight: 900; letter-spacing: -1px; max-width: 17em; }
+    .hero p { max-width: 36em; margin: 0 0 26px; color: #c8c8c8; }
+    .get { display: inline-block; color: #fff; text-decoration: none; font-weight: 800; font-size: 21px; padding: 18px 40px; border-radius: 4px; background: #15803a; }
+    .get:hover, .get:focus-visible { background: #1a9645; } .get:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+    small { display: block; margin-top: 12px; color: #a8a8a8; font-size: 14px; }
+    main { max-width: 1080px; margin: 0 auto; padding: 0 20px 70px; }
+    img.shot { width: 100%; height: auto; display: block; border: 1px solid #333; }
+    h2 { font-size: 28px; margin: 60px 0 14px; font-weight: 900; }
+    .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 44px; } .two p { margin: 0 0 10px; }
+    b { color: #fff; } li { margin-bottom: 8px; } a { color: #fff; }
+    footer { border-top: 1px solid #2a2a2a; padding: 24px 20px 40px; text-align: center; color: #a8a8a8; font-size: 14px; }
+    @media (max-width: 720px) { .two { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <section class="hero">
+    <div class="film" id="film" role="img" aria-label="The Bonewire character walks in, jumps, and turns into the Bonewire logo"></div>
+    <h1>A free animation studio for making your own cartoons</h1>
+    <p>Draw frame by frame, move characters with keyframes, add sound, and export a video. It's made by Lucas, who is making his own cartoon with it.</p>
+    <a class="get" href="https://github.com/wizyswizy-creator/bonewire/raw/main/download/Bonewire-Setup.exe">Download for Windows</a>
+    <small>Version 0.9.0, about 100 MB, Windows 10 or 11 (64-bit)</small>
+  </section>
+  <main>
+    <img class="shot" src="studio.webp" width="1500" height="920" alt="The Bonewire studio, with tools on the left, the picture in the middle, settings on the right and colored drawings on a timeline below" />
+    <h2>What you can do with it</h2>
+    <div class="two">
+      <p><b>Draw.</b> Ink, pencil, crayon, spray, glitter and marker brushes, or make your own. Works with pen pressure.</p>
+      <p><b>Time it.</b> A full timeline, an exposure sheet, holds, and onion skin to see the drawings around yours.</p>
+      <p><b>Move it.</b> Keyframes, arms and legs that bend, motion paths and movements you can use again.</p>
+      <p><b>Film it.</b> A camera with depth, zoom and shake, plus effects, trails and shadows.</p>
+      <p><b>Give it a voice.</b> Add a sound, and mouths can open and close with it.</p>
+      <p><b>Share it.</b> Export MP4, WebM, GIF or PNG pictures. What you make is yours.</p>
+    </div>
+    <h2>How to install it</h2>
+    <ol>
+      <li>Click <b>Download for Windows</b> and open <b>Bonewire-Setup.exe</b>.</li>
+      <li>Windows may say it protected your PC, because Bonewire is new and not signed yet. If you downloaded it here, click <b>More info</b>, then <b>Run anyway</b>.</li>
+      <li>Follow the steps in Setup. It needs no administrator.</li>
+      <li>Bonewire asks for an access code the first time. Ask for it in <a href="https://discord.gg/u6pTvrWpt">the Discord</a>.</li>
+    </ol>
+    <h2>Who makes it</h2>
+    <p>Bonewire is free software made by Lucas. If you want to support it, <a href="https://discord.gg/u6pTvrWpt">join the Discord</a>. It's a Roblox server, but the animation stuff and the cartoon are in there too. Discord is for people aged 13 and up.</p>
+    <h2>Your privacy</h2>
+    <p>Bonewire has no account, no tracking and no ads from other companies. Your drawings stay on your computer. We never sell your data, because we don't collect it. This website uses no cookies.</p>
+  </main>
+  <footer>Bonewire. Animation made easy. <a href="https://github.com/wizyswizy-creator/bonewire">See the code on GitHub</a></footer>
+  <script>
+    // Plays the twelve drawings in a loop, or shows the logo when someone prefers less movement.
+    const film = document.getElementById("film"), show = (i) => { film.style.backgroundPosition = `${((i % 4) / 3) * 100}% ${(Math.floor(i / 4) / 2) * 100}%`; };
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) show(10); else { let i = 0; setInterval(() => { show(i); i = (i + 1) % 12; }, 100); }
+  </script>
+</body>
+</html>

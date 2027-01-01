@@ -9,7 +9,7 @@ const tintOf = (project, layer) => TINTS[(layer.tint ?? project.layers.indexOf(l
 // Rows from the top: the camera, the layers (front first), then the sound if there is one.
 // get() returns { project, frame, layerId, camera, wave }. The other functions report what the user did.
 // Colors that a theme can change.
-const LOOK = { back: "#0d0f11", row: "#15181b", rowOn: "#23282d", line: "#ffffff12", mark: "#ffffff14", head: "#fff", headText: "#0d0f11", text: "#9aa0a6", dim: "#4a4f55", pick: "#ffc445" };
+const LOOK = { back: "#17191c", row: "#1d2125", rowOn: "#292e33", line: "#0000004d", mark: "#ffffff14", head: "#fff", headText: "#0d0f11", text: "#9aa0a6", dim: "#4a4f55", pick: "#ffc445" };
 function createTimeline({ scroll, space, canvas, layerList, get, onSelect, onMove, onMoveKeys }) {
   const c = canvas.getContext("2d");
   let drag = null;
@@ -73,8 +73,8 @@ function createTimeline({ scroll, space, canvas, layerList, get, onSelect, onMov
         const empty = project.drawings[e.drawingId].items.length === 0;
         c.globalAlpha = (layer.visible ? 1 : 0.4) * (moving ? 0.35 : 1);
         const x = X(e.start) + 0.5, wide = (end - e.start) * CELL - 2, tint = tintOf(project, layer), base = c.globalAlpha;
-        c.fillStyle = tint; c.globalAlpha = base * (!camera && layer.id === layerId ? 0.62 : 0.4);
-        c.beginPath(); c.roundRect(x, y + 3, wide, 20, 4); c.fill();
+        c.fillStyle = tint; c.globalAlpha = base * (!camera && layer.id === layerId ? 0.95 : 0.72);
+        c.beginPath(); c.roundRect(x, y + 3, wide, 20, 1); c.fill();
         c.globalAlpha = base;
         c.beginPath(); c.roundRect(x, y + 3, Math.min(4, wide), 20, 2); c.fill();
         // A small picture of the drawing, when there is room for one.

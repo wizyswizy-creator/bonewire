@@ -16,7 +16,7 @@ function el(tag, props = {}, ...kids) {
   return e;
 }
 const button = (text, onclick, props = {}) => el("button", { type: "button", text, onclick, ...props });
-// A window in Bone Wire's own style. fill(body) draws what is in it.
+// A window in Bonewire's own style. fill(body) draws what is in it.
 function dialog(id, label, cls = "") {
   const box = el("dialog", { id, class: "window " + cls, ariaLabel: label });
   document.body.append(box);

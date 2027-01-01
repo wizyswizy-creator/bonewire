@@ -141,9 +141,11 @@ function place(c, image, matrix) {
   c.setTransform(...matrix);
   c.drawImage(image.canvas, image.x, image.y, image.canvas.width / image.detail, image.canvas.height / image.detail);
 }
+// Layers get softer the further they are from the distance the camera looks at.
+const outOfFocus = (project, layer) => (project.camera.focus ? Math.min(40, (Math.abs(layer.z - project.camera.focus.distance) / 100) * project.camera.focus.amount) : 0);
 function paint(c, project, layer, frame, image, matrix, blend) {
   const v = (n) => m.readValue(layer, n, frame), k = m.scaleOf(m.cameraMatrix(project, layer, frame));
-  const opacity = Math.min(1, Math.max(0, v("opacity"))), blur = Math.max(0, v("blur")) * k, glow = Math.max(0, v("glow")) * k, shadow = Math.max(0, v("shadow")) * k;
+  const opacity = Math.min(1, Math.max(0, v("opacity"))), blur = (Math.max(0, v("blur")) + outOfFocus(project, layer)) * k, glow = Math.max(0, v("glow")) * k, shadow = Math.max(0, v("shadow")) * k;
   const filter = [];
   if (v("brightness") !== 1) filter.push(`brightness(${Math.max(0, v("brightness"))})`);
   if (v("saturation") !== 1) filter.push(`saturate(${Math.max(0, v("saturation"))})`);
@@ -175,33 +177,73 @@ function drawParticles(c, project, layer, frame) {
   c.globalCompositeOperation = layer.blend;
   for (const p of particles) {
     c.globalAlpha = p.opacity;
-    place(c, image, m.multiply(base, [1, 0, 0, 1, p.x, p.y]));
+    const b = m.multiply(base, [1, 0, 0, 1, p.x, p.y]);
+    if (p.size === undefined && p.turn === undefined) { place(c, image, b); continue; }
+    const mid = { x: image.x + image.canvas.width / image.detail / 2, y: image.y + image.canvas.height / image.detail / 2 }, s = p.size ?? 1;
+    place(c, image, m.multiply(b, m.around(mid.x, mid.y, p.turn || 0, s, s)));
   }
   c.restore();
 }
 
+// The layer, with its trail behind it and the light of the scene on it.
 function drawLayer(c, project, layer, frame, image) {
   if (!layer.visible) return;
+  const { width: w, height: h } = project, { trail, wash } = layer;
+  if (trail && !layer.emitter && image === undefined && frame > 0) {
+    // Smear uses the places between two frames, so a fast move becomes one long shape.
+    const smear = trail.kind === "smear", steps = smear ? 28 : trail.count, camera = m.cameraMatrix(project, layer, frame);
+    for (let i = steps; i > 0; i--) {
+      const f = smear ? frame - (i / steps) * trail.gap : frame - i * trail.gap;
+      if (f < 0) continue;
+      const id = m.drawingAt(layer, smear ? frame : f), matrix = m.multiply(camera, m.worldMatrix(project, layer, f)), old = id && drawingImage(project, id, detailFor(matrix));
+      if (!old) continue;
+      c.save(); c.globalAlpha = Math.max(0, m.readValue(layer, "opacity", frame)) * (smear ? trail.strength * 0.45 * (1 - i / (steps + 2)) : trail.strength ** i); place(c, old, matrix); c.restore();
+    }
+  }
+  if (!wash || !wash.amount) return drawOne(c, project, layer, frame, image);
+  const own = scratchCanvas(3, w, h);
+  drawOne(own, project, { ...layer, blend: "source-over" }, frame, image, layer);
+  own.setTransform(1, 0, 0, 1, 0, 0); own.globalAlpha = Math.min(1, wash.amount); own.globalCompositeOperation = "source-atop"; own.fillStyle = wash.color; own.fillRect(0, 0, w, h);
+  c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.globalCompositeOperation = layer.blend; c.drawImage(own.canvas, 0, 0); c.restore();
+}
+// real is the layer as it is in the project, when layer is a changed copy of it.
+function drawOne(c, project, layer, frame, image, real = layer) {
   if (layer.emitter && image === undefined) return drawParticles(c, project, layer, frame);
   const matrix = m.viewMatrix(project, layer, frame), id = m.drawingAt(layer, frame);
   if (image === undefined) image = id ? drawingImage(project, id, detailFor(matrix)) : null;
   if (!image) return;
   const { width: w, height: h } = project;
-  const below = layer.masked && project.layers.slice(0, project.layers.indexOf(layer)).findLast((l) => !l.masked);
+  const below = layer.masked && project.layers.slice(0, project.layers.indexOf(real)).findLast((l) => !l.masked);
   if (!below) return paint(c, project, layer, frame, image, matrix, layer.blend);
   // Masked: keep only what is on top of the layer below.
   const shape = scratchCanvas(0, w, h), own = scratchCanvas(1, w, h), under = m.drawingAt(below, frame);
-  if (!under) return;
+  if (!under) return layer.maskInvert ? paint(c, project, layer, frame, image, matrix, layer.blend) : undefined;
   const mask = m.viewMatrix(project, below, frame), underImage = drawingImage(project, under, detailFor(mask));
   if (!underImage) return;
+  if (layer.maskSoft) shape.filter = `blur(${layer.maskSoft}px)`;
   place(shape, underImage, mask);
   paint(own, project, layer, frame, image, matrix, "source-over");
-  own.globalCompositeOperation = "destination-in";
+  own.globalCompositeOperation = layer.maskInvert ? "destination-out" : "destination-in";
   own.drawImage(shape.canvas, 0, 0);
   c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalCompositeOperation = layer.blend; c.drawImage(own.canvas, 0, 0); c.restore();
 }
 function drawLayers(c, project, layers, frame) {
-  for (const layer of layers) drawLayer(c, project, layer, frame);
+  for (const layer of layers) {
+    const root = m.rootOf(project, layer);
+    if (root.ground && root.visible && m.familyOf(project, layer.id)[0].id === layer.id) drawGround(c, project, layer, root.ground, frame);
+    drawLayer(c, project, layer, frame);
+  }
+}
+// The whole character as one soft shape lying on the ground. y is where the ground is.
+function drawGround(c, project, layer, g, frame) {
+  const t = scratchCanvas(2, project.width, project.height), lay = [1, 0, -g.lean, -g.length, g.lean * g.y, g.y + g.length * g.y];
+  for (const l of m.familyOf(project, layer.id)) {
+    if (!l.visible || l.emitter || l.masked) continue;
+    const camera = m.cameraMatrix(project, l, frame), matrix = m.multiply(camera, m.multiply(lay, m.worldMatrix(project, l, frame))), id = m.drawingAt(l, frame), image = id && drawingImage(project, id);
+    if (image) place(t, image, matrix);
+  }
+  t.setTransform(1, 0, 0, 1, 0, 0); t.globalCompositeOperation = "source-in"; t.fillStyle = "#000"; t.fillRect(0, 0, project.width, project.height);
+  c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = Math.min(1, g.dark); c.filter = g.soft > 0 ? `blur(${g.soft}px)` : "none"; c.drawImage(t.canvas, 0, 0); c.restore();
 }
 // Paints what is behind every layer. solid is the color to use under a see-through one, if any.
 function paintBackground(c, project, solid) {

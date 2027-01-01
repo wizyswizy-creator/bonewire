@@ -1,0 +1,45 @@
+BONEWIRE: TERMS, PRIVACY AND LICENSES
+
+Bonewire Animation System is a project created by Lucas under the business name Bonewire. This page says, in plain words, what you can expect. You can read and search it later in Bonewire: Help in the menu bar, or Settings, General, Terms and privacy.
+
+1. TERMS OF SERVICE
+You can install and use this version for free. Please don't sell the program itself, and don't pretend that you made it. Parts made by other people have their own licenses. They are listed in section 9.
+
+2. YOUR ANIMATIONS ARE YOURS
+Everything you draw and make with Bonewire belongs to you. You can publish it and earn money with it. You don't have to pay Bonewire or mention Bonewire.
+A saved .bonewire file is ordinary text in the JSON format, so it can be read without Bonewire.
+
+3. PRIVACY POLICY
+Bonewire has no account and does not collect information about you. It sends no usage reports, crash reports, drawings or sounds to anyone. Your animations, versions, poses, reference pictures and settings stay on this computer.
+Your animations are never used to train AI.
+iPad Connect is off until you turn it on. It works only on your own network. It is not encrypted, so use it at home and not on public Wi-Fi.
+The Join the Discord button opens Discord in your browser. Discord is a separate service for people aged 13 and up, with its own terms and privacy policy.
+The first time it starts, Bonewire opens its website once in your browser. The website is hosted by GitHub, which sees your internet address, as with any website. Bonewire itself has no tracking there.
+We never sell your data. We don't have it.
+Bonewire sends no emails, so there is nothing to unsubscribe from.
+
+4. COOKIES
+Bonewire uses no cookies and no tracking, so it has no cookie banner. It remembers your settings and animations in its own storage on this computer, because it could not work without that.
+
+5. CHILDREN
+Bonewire collects no personal information from anyone, of any age. If that ever changes, a parent's permission will be asked for first where the law requires it.
+
+6. PRICES AND REFUNDS
+Nothing in this version can be bought, and nothing in it can charge you. There are no hidden fees. Drawing, saving and exporting never need tokens.
+Because nothing is sold, there is nothing to refund. Before anything is ever sold, the full price and a refund policy will be shown first.
+
+7. DELETING YOUR DATA
+In Bonewire, open Settings, Advanced, and choose Delete all my Bonewire data. It removes your animations, versions, poses, movements, reference pictures, brushes, tokens and settings from this computer. Files that you saved or exported yourself stay where you put them.
+Removing Bonewire from Windows keeps this data, so you can install it again later.
+
+8. NO GUARANTEE
+This is a young program and it can have mistakes. It is provided as it is, without a guarantee. Keep a copy of important work: use Save in Bonewire, and store the file somewhere else too.
+
+9. PARTS MADE BY OTHER PEOPLE
+Electron: MIT license. Its full text is in LICENSE.electron.txt in the Bonewire folder.
+Chromium and the parts in it: their licenses are in LICENSES.chromium.html in the Bonewire folder.
+ws, by Einar Otto Stangvik and contributors: MIT license.
+mp4-muxer and webm-muxer, by Vanilagy: MIT license.
+QR Code Generator, by Kazuhiko Arase: MIT license. QR Code is a registered trademark of DENSO WAVE INCORPORATED.
+Setup is made with NSIS (zlib license) and electron-builder (MIT license).
+Bonewire uses the fonts that are already in Windows. Its icons, pictures, opening film and sounds were made for Bonewire.

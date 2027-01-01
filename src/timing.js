@@ -136,6 +136,12 @@ $("openFinish").addEventListener("click", async () => {
   finishBox.replaceChildren(el("div", { class: "window-head" }, el("h2", { text: "Finish Line" }), button("Done", () => finishBox.close(), { id: "finishDone", class: "pill main" })),
     el("p", { text: list.length ? "These may still need work. Skip anything you did on purpose." : "Nothing left to do. This animation is ready to export." }),
     el("div", { class: "list", id: "finishList" }, list.map((t) => el("div", { class: "line" }, el("span", { class: "say", text: t.text }), t.frame !== null && button("Show me", go(t), { class: "pill" })))), flash);
+  const speed = el("div", { id: "finishSpeed" }), check = button("Which layers are slow?", () => {
+    const list = m.layerTimes(app.project), room = 1000 / app.project.fps, all = list.reduce((n, l) => n + l.ms, 0);
+    speed.replaceChildren(el("p", { text: all < room * 0.6 ? "Playback has plenty of time." : all < room ? "Playback is close to its limit on this computer." : "Playback is too slow on this computer. The exported video still has the right speed." }),
+      ...list.slice(0, 6).map((l) => el("div", { class: "line heat" }, el("i", { style: `background:${l.ms < room * 0.15 ? "#45d483" : l.ms < room * 0.5 ? "#ffc445" : "#ff6a4d"}` }), el("span", { class: "say", text: l.name }), el("span", { class: "hint", text: l.ms.toFixed(1) + " ms" }))));
+  }, { id: "finishSlow", class: "pill" });
+  finishBox.append(check, speed);
   finishBox.showModal();
   const p = app.project, at = p.frameCount <= 2000 ? await flashes(p) : undefined;
   flash.className = at === null || at === undefined ? "hint" : "notice";

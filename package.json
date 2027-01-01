@@ -1,7 +1,7 @@
 {
   "name": "bonewire",
   "productName": "Bonewire",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "A frame-by-frame animation app",
   "author": "Bonewire",
   "private": true,
@@ -9,7 +9,7 @@
   "type": "module",
   "main": "desktop/main.js",
   "scripts": {
-    "test": "node --test tests/model.test.mjs tests/ipad.test.mjs tests/tokens.test.mjs tests/changes.test.mjs",
+    "test": "node --test tests/model.test.mjs tests/ipad.test.mjs tests/tokens.test.mjs tests/changes.test.mjs tests/moves.test.mjs",
     "start": "electron .",
     "dist": "electron-builder --win nsis --x64 --publish never"
   },
@@ -23,7 +23,8 @@
       "vendor/**",
       "assets/**",
       "desktop/**",
-      "ipad/**"
+      "ipad/**",
+      "!assets/bonewire-loop.gif"
     ],
     "electronLanguages": [
       "en-US"
@@ -43,9 +44,13 @@
       "include": "build/installer.nsh",
       "installerSidebar": "build/installerSidebar.bmp",
       "uninstallerSidebar": "build/installerSidebar.bmp",
-      "installerHeader": "build/installerHeader.bmp"
+      "installerHeader": "build/installerHeader.bmp",
+      "license": "build/terms.txt",
+      "packElevateHelper": false
     },
-    "publish": null
+    "publish": null,
+    "afterPack": "build/after-pack.cjs",
+    "compression": "maximum"
   },
   "dependencies": {
     "ws": "^8.23.4"

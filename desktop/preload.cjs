@@ -11,3 +11,10 @@ contextBridge.exposeInMainWorld("bonewireTokens", {
   status: () => ipcRenderer.invoke("tokens-status"),
   redeem: (code) => ipcRenderer.invoke("tokens-redeem", String(code).slice(0, 100)),
 });
+contextBridge.exposeInMainWorld("bonewireFiles", {
+  site: () => ipcRenderer.invoke("open-site"),
+  discord: () => ipcRenderer.invoke("open-discord"),
+  given: () => ipcRenderer.invoke("file-given"),
+  onOpen: (fn) => ipcRenderer.on("file-open", (_e, file) => fn(file)),
+  deleteAll: () => ipcRenderer.invoke("data-delete"),
+});

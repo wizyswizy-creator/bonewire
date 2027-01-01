@@ -1,9 +1,22 @@
+<p align="center"><img src="assets/bonewire-loop.gif" alt="The Bonewire film: a character walks in, jumps, and becomes the Bonewire logo" width="380" /></p>
+
 # Bonewire
 
-A frame-by-frame animation app, built from the plan in the Google Doc.
+**Animation made easy.** A free 2D animation studio for Windows, made by Lucas.
 
-## Run it
-Double-click `index.html`. It opens in Edge or Chrome, with nothing to install.
+## [⬇ Download Bonewire for Windows](https://github.com/wizyswizy-creator/bonewire/raw/main/download/Bonewire-Setup.exe)
+
+This is the original and the only official download. It is version 0.9.0, about 100 MB, for Windows 10 or 11 (64-bit).
+
+### How to install it
+1. Click the download link above and open **Bonewire-Setup.exe**.
+2. Windows may say "Windows protected your PC", because Bonewire is new and not signed yet. If you downloaded it from this page, click **More info**, then **Run anyway**.
+3. Follow the steps in Setup. It needs no administrator.
+4. Bonewire asks for an access code the first time. Ask for it in [the Discord](https://discord.gg/u6pTvrWpt).
+
+You don't need the green "Code" button. That is only for people who want to work on the program.
+
+![The Bonewire studio](docs/studio.webp)
 
 ## What it does
 - Frame-by-frame drawing: ink and pencil brushes, shapes, paint bucket, onion skin, holds
@@ -16,7 +29,9 @@ Double-click `index.html`. It opens in Edge or Chrome, with nothing to install.
 - Keep size: scales a layer up so it looks the same size at its distance
 - Frame pictures: a row of small pictures of every frame above the timeline; click one to go there
 - iPad Connect: draw on an iPad with an Apple Pencil over your home Wi-Fi (Windows program only)
-- Opening film: plays once after installing; Settings, General plays it again
+- Workspaces, menus and panels you can resize and save
+- Arms that bend, saved movements, mouths from a voice, mirror drawing, guides, moods, trails, shadows and a reference board
+- Opening film: plays each time it opens; Settings, General turns it off
 - New animation: templates, size, FPS, length and background; Project settings changes them later and asks first
 - My animations: every animation as a picture, plus older versions you can go back to
 - Timing: Set hold for one or many drawings, an exposure sheet, notes, bookmarks, and onion skin up to 10 drawings each way
@@ -40,6 +55,8 @@ Double-click `index.html`. It opens in Edge or Chrome, with nothing to install.
 - Ctrl+Z undo, Ctrl+Y redo, Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+A, Ctrl+S save
 
 ## Work on it
+Double-click `index.html` to run it in Edge or Chrome, with nothing to install.
+
 Open this folder in Visual Studio Code. After changing a file, save it and refresh the browser.
 
 - `index.html`, `style.css`: the layout and the look
@@ -52,11 +69,13 @@ Open this folder in Visual Studio Code. After changing a file, save it and refre
 - `src/export.js`: video files and picture sequences
 - `vendor/`: mp4-muxer and webm-muxer by Vanilagy (MIT license)
 - `src/icons.js`: the icons
-- `src/intro.js`: the opening film, drawn from the time alone. `assets/intro-app.webp` is a photograph of the app
+- `src/intro.js`: the opening film and the Discord screen
+- `src/moves.js`, `src/studio.js`, `src/board.js`, `src/panels.js`, `src/about.js`: animation helpers, their panels, the reference board, menus and workspaces, terms
+- `docs/`: the website. `download/`: the installer
 - `src/ipad.js`, `ipad/`, `desktop/ipad-server.js`: the iPad window, the page the iPad opens, and the local server between them
 - `src/tokens.js`, `desktop/tokens.js`: the token screens, and the balance and codes behind them
 - `desktop/codes.json`: redeem codes in scrambled form. `tools/make-code.mjs` adds one or turns one off
-- `build/installer.nsh`: the two questions before the setup wizard
+- `build/`: everything for Setup. `tools/make-loop.py` makes its film, `tools/make-terms.mjs` the terms
 - `vendor/qrcode.js`: QR codes by Kazuhiko Arase (MIT license)
 - `src/changes.js`: holds, frame rate, canvas size, notes and character colors
 - `src/brushes.js`: the textured brushes and brushes people make
@@ -75,7 +94,7 @@ Open this folder in Visual Studio Code. After changing a file, save it and refre
 ## Tests (optional, needs Node.js)
 `npm test`
 
-## Before releasing Bone Wire to other people
+## Before releasing Bonewire to other people
 - Set `testVersion` to `false` in `package.json`. The three development test codes then stop working.
 - Tokens are counted on the user's own computer. Before selling them, move balances and codes to a server.
 - The iPad connection is not encrypted yet, so it is for home networks only.
