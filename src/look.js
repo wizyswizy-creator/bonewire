@@ -51,6 +51,31 @@ m.playEffect = (name) => {
     });
   } catch { /* No sound output. Nothing depends on it. */ }
 };
+
+// ---------- click sounds ----------
+// A short tick when something is pressed and a lighter one when it is let go. Drawing on the
+// picture stays quiet, because that is hundreds of clicks an hour.
+const CLICKABLE = "button, input, select, summary, a, label, .layer, #grid, #strip canvas, .knob, #curve, .split, .cell, #boardPicture, .board-head";
+let click = null;
+function tick(out) {
+  if (!app.settings.clicks) return;
+  try {
+    speaker ||= new AudioContext();
+    if (speaker.state === "suspended") speaker.resume();
+    if (!click) { // Made once: a tiny knock that fades in 18 thousandths of a second.
+      const n = Math.ceil(speaker.sampleRate * 0.018), d = (click = speaker.createBuffer(1, n, speaker.sampleRate)).getChannelData(0);
+      for (let i = 0; i < n; i++) { const t = i / speaker.sampleRate; d[i] = (Math.sin(2 * Math.PI * 1900 * t) * 0.6 + (m.random(i) * 2 - 1) * 0.4) * Math.exp(-t * 320); }
+    }
+    const from = speaker.createBufferSource(), gain = speaker.createGain();
+    from.buffer = click; from.playbackRate.value = out ? 1.45 : 1; gain.gain.value = out ? 0.1 : 0.2;
+    from.connect(gain).connect(speaker.destination); from.start();
+    m.clickCount = (m.clickCount || 0) + 1;
+  } catch { /* No sound output. Nothing depends on it. */ }
+}
+let pressed = false;
+document.addEventListener("pointerdown", (e) => { const on = e.target.closest?.(CLICKABLE); pressed = !!on && !on.disabled; if (pressed) tick(false); }, true);
+document.addEventListener("pointerup", () => { if (pressed) tick(true); pressed = false; }, true);
+document.addEventListener("click", (e) => { if (e.detail === 0 && e.isTrusted && e.target.closest?.(CLICKABLE)) { tick(false); setTimeout(tick, 70, true); } }, true); // Pressed with the keyboard.
 let heard = null;
 app.onRefresh(() => {
   const p = app.project, now = { id: p.id, count: p.layers.reduce((n, l) => n + l.exposures.length, 0) };

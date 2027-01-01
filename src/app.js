@@ -22,7 +22,7 @@ const hooks = []; // Run after every refresh. The other files use these to stay 
 // ---------- settings ----------
 // Kept in this browser only. Changing a setting never changes a drawing.
 const SETTING_DEFAULTS = { autosave: true, showStrip: true, stripWidth: 90, brushSize: 6, gap: 6, smooth: 40, animateDefault: false, onionDefault: true, undoSteps: 200, askIpad: true,
-  workspace: "professional", layout: "drawing", sideWidth: 300, footHeight: 200, film: true, safe: false, shadowAll: false, shadowBack: "paper", shadowColor: "#0b0b0b", showHome: true, theme: "original", themeOnion: false, sounds: "off",
+  workspace: "professional", layout: "drawing", sideWidth: 300, footHeight: 200, film: true, safe: false, shadowAll: false, shadowBack: "paper", shadowColor: "#0b0b0b", showHome: true, theme: "original", themeOnion: false, sounds: "off", clicks: true,
   steady: "average", taperStart: 0, taperEnd: 0, emptyOnly: false, eraserCuts: false, showPath: true, armMode: false,
   onionBefore: 1, onionAfter: 1, onionOpacity: 35, onionPast: "#e0413a", onionNext: "#2f74e0",
 };
