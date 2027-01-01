@@ -6,7 +6,7 @@
 
 ## [⬇ Download Bonewire for Windows](https://github.com/wizyswizy-creator/bonewire/raw/main/download/Bonewire-Setup.exe)
 
-This is the original and the only official download. It is version 0.9.0, about 100 MB, for Windows 10 or 11 (64-bit).
+This is the original and the only official download. It is version 0.9.1, about 100 MB, for Windows 10 or 11 (64-bit).
 
 ### How to install it
 1. Click the download link above and open **Bonewire-Setup.exe**.

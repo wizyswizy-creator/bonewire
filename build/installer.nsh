@@ -531,6 +531,25 @@
     ${if} $2 == ""
       StrCpy $1 "$1\${APP_FILENAME}"
     ${endif}
+    ; Removing Bonewire removes its whole folder, so it never goes in with someone's own files.
+    ${if} ${FileExists} "$1\*.*"
+    ${andIfNot} ${FileExists} "$1\resources\app.asar"
+      FindFirst $3 $4 "$1\*.*"
+      StrCpy $5 0
+      ${doWhile} $4 != ""
+        ${if} $4 != "."
+        ${andIf} $4 != ".."
+          StrCpy $5 1
+          ${exitDo}
+        ${endif}
+        FindNext $3 $4
+      ${loop}
+      FindClose $3
+      ${if} $5 == 1
+        MessageBox MB_OK|MB_ICONEXCLAMATION "That folder already has other files in it. Please choose an empty folder or a new one, so your files stay safe."
+        Abort
+      ${endif}
+    ${endif}
     ClearErrors
     CreateDirectory "$1"
     ${if} ${Errors}
